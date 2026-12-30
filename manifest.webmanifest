@@ -1,0 +1,17 @@
+{
+  "name": "三旬控制台",
+  "short_name": "控制台",
+  "description": "記帳、打卡和之後的項目，都從這裡進去",
+  "lang": "zh-Hant",
+  "id": "/console/",
+  "start_url": "/console/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050C21",
+  "theme_color": "#050C21",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
