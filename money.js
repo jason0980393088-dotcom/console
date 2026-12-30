@@ -1,44 +1,75 @@
-// 賺賠、營收薪資、固定費用。三頁改的是同一份數字，放在一起
-import { esc, money, wan, mon, icon, link, tile, opts, amt, ymAdd, monYear, card, empty, skeleton } from './ui.js';
+// 每個月：營收、薪資、食材、費用、賺賠排在同一張表，一個月一欄。下面是每個月固定要付的
+import { esc, money, wan, mon, icon, link, tile, lookOf, cell, region, opts, amt, ymAdd, monYear, empty, skeleton, stepper } from './ui.js';
 import * as L from './ledger.js';
-import { bigAmt } from './slips.js';
+import { bigAmt, theMonth, months } from './slips.js';
 
 const { SALES, PAY, INS, EXTRA, OPEN } = L;
-const pct = (a, b) => b > 0 && a ? `${Math.round(a / b * 100)}%` : '';
-const NICE = { [SALES]: '營收', [PAY]: '薪資', [INS]: '勞健保' }, nice = n => NICE[n] || n;
-const done = () => L.D.months.filter(m => m.ym <= L.nowYm()).map(L.result);
+const NICE = { [SALES]: '營收', [PAY]: '薪資', [INS]: '勞健保' };
+export const nice = n => NICE[n] || n;
 export const word = r => r.profit < 0 ? '賠' : '賺';
-/** 還差哪幾個才算得出賺賠 */
-const lacks = r => [[SALES, r.sales], [PAY, r.pay]].filter(x => !x[1]).map(x => x[0]);
+export const until = (ym, n) => L.D.months.filter(m => m.ym <= L.nowYm() && (m.ym <= ym || n > 6)).slice(-n);
 
-/** 每個月賺多少的長條，往上是賺、往下是賠，按了就看那個月 */
-export function profitBars(rs, cur) {
-  const v = rs.filter(r => r.sure).map(r => r.profit), hi = Math.max(1, ...v), lo = Math.min(0, ...v), y = n => (hi - n) / (hi - lo) * 100;
-  return `<div class="profit" role="group" aria-label="每個月賺賠，按了看那個月" style="--zero:${y(0).toFixed(1)}%">${rs.map((r, i) => { const say = r.sure ? `${word(r)} ${money(Math.abs(r.profit))}` : '還算不出來'; return `<button data-pick="${r.ym}" data-key="p${r.ym}" aria-pressed="${r.ym === cur}" aria-label="${monYear(r.ym)}${say}"><span class="plot" style="--i:${i}">${r.sure ? `<i class="${r.profit < 0 ? 'loss' : 'win'}" style="top:${y(Math.max(0, r.profit)).toFixed(1)}%;height:${(Math.abs(r.profit) / (hi - lo) * 100).toFixed(1)}%"><b>${wan(Math.abs(r.profit))}</b></i>` : '<i class="wait"><b>沒填完</b></i>'}</span><span>${mon(r.ym)} 月</span></button>`; }).join('')}</div>`;
+/** 一格數字。能改的點了就改；單據加出來的點了去看單據 */
+function num(m, n) {
+  const x = m.items.find(i => i.n === n), v = x?.v || 0, lock = m.ym < OPEN, say = `${monYear(m.ym)}${nice(n)} ${v ? money(v) : '空白'}`, late = !v && !lock && m.ym < L.nowYm() && L.isMonthly(n);
+  const html = v ? money(v) : late ? '<em class="need">填</em>' : '<em>－</em>';
+  if (lock) return `<td class="n">${v ? money(v) : ''}</td>`;
+  if (L.isMonthly(n)) return cell('pl', `${m.ym}|${n}`, 'm', html, say, 'n');
+  if (L.D.fixed.some(f => f.name === n)) return `<td class="n">${link({ ask: 'fixed', id: n, set: { from: m.ym }, label: '', say }, 'cell', html)}</td>`;
+  return `<td class="n">${v ? link({ go: 'slips', set: { month: m.ym, cat: n, vendor: '', q: '' }, label: '', say: say + '，看單據' }, 'cell', html) : ''}</td>`;
 }
-export const pickMonth = (rs, st) => rs.find(r => r.ym === st.pick) || rs.filter(r => r.sure).at(-1) || rs.at(-1);
-
-// ───────── 賺賠 ─────────
-function plView(d, st, busy) {
-  if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
-  const rs = done().slice(-8), r = pickMonth(rs, st), m = L.month(r.ym), lock = r.ym < OPEN, need = lacks(r);
-  const line = x => {
-    const slips = d.slips.filter(s => s.ym === r.ym && s.category === x.n), say = `${nice(x.n)} ${x.v ? money(x.v) : '還沒填'}`;
-    const go = lock ? null : L.isMonthly(x.n) ? { ask: 'monthly', id: `${r.ym}|${x.n}` } : d.fixed.some(f => f.name === x.n) ? { ask: 'fixed', id: x.n, set: { from: r.ym } } : slips.length ? { go: 'slips', set: { month: r.ym, cat: x.n, vendor: '', q: '' } } : x.v ? (d.can.includes('hand') ? { ask: 'monthly', id: `${r.ym}|${x.n}` } : null) : null;
-    const how = L.isMonthly(x.n) ? '一個月一個數字' : d.fixed.some(f => f.name === x.n) ? (slips.length ? `固定的，加 ${slips.length} 張單據` : '每個月固定') : slips.length ? `${slips.length} 張單據` : '';
-    const inner = `${tile(x.n)}<span class="r-t"><b>${esc(nice(x.n))}</b><small>${how}</small></span><span class="r-n">${x.v ? money(x.v) : '<em>還沒填</em>'}<small>${pct(x.v, r.sales)}</small></span><span class="r-g">${icon(lock ? 'lock' : go ? 'next' : 'more')}</span>`;
-    return `<li>${go ? link({ ...go, label: '', say, key: 'l' + x.n }, 'row', inner) : `<div class="row">${inner}</div>`}</li>`;
+const total = (t, ms, f, cls = '') => `<tr class="sum ${cls}"><th scope="row">${t}</th>${ms.map(m => { const r = L.result(m); return `<td class="n">${f(r)}</td>`; }).join('')}</tr>`;
+const profit = r => r.sure ? `${r.ym >= OPEN && !(r.ins > 0) ? '<small>還沒扣勞健保</small>' : ''}<b class="${r.profit < 0 ? 'bad' : 'good'}">${r.profit < 0 ? '-' : ''}${money(Math.abs(r.profit))}</b>` : '<em>還不能算</em>';
+/** 一個月一欄。full 是每一項都列，不然只列合計 */
+export function matrix(ms, ym, full) {
+  const names = g => [...new Set(ms.flatMap(m => m.items.filter(x => x.g === g && (x.v || L.isMonthly(x.n))).map(x => x.n)))].sort((a, b) => L.isMonthly(b) - L.isMonthly(a));
+  const row = n => `<tr><th scope="row">${tile(n === SALES ? '收入' : n, 'xs')}${esc(nice(n))}</th>${ms.map(m => num(m, n)).join('')}</tr>`;
+  return `<div class="wide-x"><table class="t matrix" style="--n:${ms.length}"><colgroup><col class="first">${ms.map(m => `<col class="${m.ym === ym ? 'on' : ''}">`).join('')}</colgroup><thead><tr><th scope="col"><span class="vh">項目</span></th>${ms.map(m => `<th scope="col" class="n ${m.ym === ym ? 'on' : ''}">${m.ym < OPEN ? icon('lock') : ''}${monYear(m.ym)}</th>`).join('')}</tr></thead><tbody>
+    ${full ? names('收入').map(row).join('') + names('食材').map(row).join('') + total('食材合計', ms, r => money(r.food)) + names('費用').map(row).join('') + total('費用合計', ms, r => money(r.fee))
+      : row(SALES) + total('食材', ms, r => r.food ? money(r.food) : '', 'thin') + row(PAY) + row(INS) + total('其他費用', ms, r => r.rest ? money(r.rest) : '', 'thin')}
+    ${total('賺賠', ms, profit, 'end')}</tbody></table></div>`;
+}
+/** 小長條：最近幾個月，這個月是亮的。滑過去看得到數字 */
+export function spark(ms, ym, f) {
+  const v = ms.map(m => f(L.result(m))), hi = Math.max(1, ...v.map(x => Math.abs(x || 0)));
+  return `<span class="spark" aria-hidden="true">${ms.map((m, i) => `<i class="${m.ym === ym ? 'on' : ''} ${v[i] < 0 ? 'neg' : ''}" style="--h:${(Math.abs(v[i] || 0) / hi).toFixed(3)};--i:${i}" title="${mon(m.ym)} 月 ${v[i] ? money(v[i]) : '還沒有'}"></i>`).join('')}</span>`;
+}
+/** 錢花在哪裡：每一類占這個月花費的幾成，多的排前面。有單據的點了去看單據 */
+export function spending(ym) {
+  const cost = y => (L.month(y)?.items || []).filter(x => (x.g === '食材' || x.g === '費用') && x.v > 0), list = cost(ym).sort((a, b) => b.v - a.v), sum = list.reduce((t, x) => t + x.v, 0);
+  if (!sum) return { sum, body: empty('這個月還沒有花費。') };
+  const past = ymAdd(ym, -1), was = cost(past), live = ym === L.nowYm(), lacks = ym < OPEN ? [] : [PAY, INS].filter(n => !list.some(x => x.n === n)).map(nice);
+  const vs = x => {
+    const p = was.find(y => y.n === x.n)?.v; if (!p || (x.g === '食材' && past < OPEN && ym >= OPEN)) return ''; // 會計師的月份食材沒有細分，不能比
+    return live ? `上個月整月 ${money(p)}` : p === x.v ? '跟上個月一樣' : `比上個月${x.v > p ? '多' : '少'} ${money(Math.abs(x.v - p))}`;
   };
-  const of = g => m.items.filter(x => x.g === g && (x.v || L.isMonthly(x.n) && !lock)).sort((a, b) => (L.isMonthly(b.n) - L.isMonthly(a.n)) || b.v - a.v).map(line).join('');
-  const eq = (t, v, cls = '') => `<li class="${cls}"><span>${t}</span><b>${v}</b></li>`;
-  return { body: `<div class="bento">
-    ${card('s7', '每個月賺多少', profitBars(rs, r.ym))}
-    <section class="card s5 result ${r.sure ? r.profit < 0 ? 'loss' : 'win' : ''}">${r.sure ? `<p>${monYear(r.ym)}${word(r)}了</p><strong>${money(Math.abs(r.profit))}</strong><ul>${eq('收進來', money(r.sales + r.extra))}${eq('買食材', '-' + money(r.food))}${eq('薪資、勞健保', '-' + money(r.pay + r.ins))}${eq('其他費用', '-' + money(r.rest))}</ul>`
-      : `<p>${monYear(r.ym)}</p><strong class="txt">還算不出來</strong><p>把${need.map(nice).join('和')}填上去，就知道賺多少。</p><div class="acts">${need.map(n => link({ ask: 'monthly', id: `${r.ym}|${n}`, label: '填' + nice(n) }, 'btn')).join('')}</div>`}</section>
-    ${lock ? `<p class="lock s12">${icon('lock')}${L.LOCKED}</p>` : ''}
-    ${card('s6', '收進來', `<ul class="list plain">${of('收入')}</ul>`)}${card('s6', '買食材', `<ul class="list plain">${of('食材') || '<li class="none">這個月還沒有</li>'}</ul>`, `<b>${money(r.food)}</b>`)}
-    ${card('s12', '薪資和其他費用', `<ul class="list plain cols">${of('費用')}</ul>`, `<b>${money(r.fee)}</b>`)}</div>` };
+  const row = (x, i) => {
+    const p = x.v / sum * 100, part = p < 1 ? '不到 1%' : `${Math.round(p)}%`, html = `${tile(x.n, 'sm')}<span class="s-n"><b>${esc(nice(x.n))}</b><small>${vs(x)}</small></span><span class="s-b"><i style="--w:${(x.v / list[0].v).toFixed(3)};--i:${i}"></i></span><b class="s-p">${part}</b><span class="s-v">${money(x.v)}</span>`;
+    return `<li class="k${lookOf(x.n).n}">${L.D.slips.some(s => s.ym === ym && s.category === x.n) ? link({ go: 'slips', set: { month: ym, cat: x.n, vendor: '', q: '' }, label: '', say: `${nice(x.n)} ${part}，${money(x.v)}，看單據` }, 'sp', html) : `<div class="sp">${html}</div>`}</li>`;
+  };
+  return { sum, body: `<ul class="spend" style="--r:${Math.ceil(list.length / 2)}">${list.map(row).join('')}</ul>${lacks.length ? `<p class="note pad">還沒填${lacks.join('、')}，填了比例會再變。</p>` : ''}` };
 }
+export function fixedTable() {
+  const now = L.nowYm(), list = L.D.fixed.map(x => ({ ...x, amount: L.fixedAt(x, now), next: x.list.filter(y => y.from > now) }));
+  return `<table class="t fixed"><thead><tr><th scope="col">項目</th><th scope="col" class="n">每個月</th><th class="tools"><span class="vh">打開</span></th></tr></thead><tbody>${list.map(x => `<tr><th scope="row">${tile(x.name, 'xs')}<span>${esc(x.name)}${x.next.map(y => `<small>${monYear(y.from)}起${y.amount ? ' ' + money(y.amount) : '不用付'}</small>`).join('')}</span></th>${cell('pl', x.name, 'fixed', x.amount ? money(x.amount) : '<em>停掉了</em>', `${x.name} 每個月 ${money(x.amount)}`, 'n')}<td class="tools"><button class="round" data-ask="fixed" data-id="${esc(x.name)}" aria-label="打開${esc(x.name)}">${icon('pen')}</button></td></tr>`).join('')}
+    <tr class="sum"><th scope="row">合計</th><td class="n">${money(list.reduce((t, x) => t + x.amount, 0))}</td><td></td></tr></tbody></table>`;
+}
+export const addFixed = link({ ask: 'fixedAdd', label: '', say: '加一項固定費用' }, 'round', icon('plus'));
+export const fromPunch = ym => link({ ask: 'pay', set: { month: ym }, label: '從打卡帶薪資', icon: 'people' }, 'chip');
+
+function view(d, st, busy) {
+  if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
+  const ym = theMonth(st), ms = until(ym, 12);
+  return { title: '每個月', tool: stepper(months(), ym), acts: fromPunch(ym) + link({ at: '#home', label: '營收用報表上傳', icon: 'upload' }, 'chip'),
+    body: `<div class="sheet">${region({ cls: 'w12', ic: 'chart', key: 'pl-full', title: '收入、花費、賺賠', right: ms.some(m => m.ym < OPEN) ? `<span class="note">${icon('lock')}9 月以前是會計師的數字，不能改</span>` : '', body: matrix(ms, ym, true) })}
+      ${region({ cls: 'w12', ic: 'repeat', key: 'fixed-full', title: '每個月固定要付的', right: addFixed, body: fixedTable() })}</div>` };
+}
+const edit = (id, f) => {
+  if (f === 'fixed') { const x = L.D.fixed.find(y => y.name === id); return x && { type: 'num', value: String(L.fixedAt(x, L.nowYm())), save: v => { const a = amt(v); return a === null || a < 0 ? '金額只能打數字' : L.setFixed(id, { from: L.nowYm(), amount: a }); } }; }
+  const [ym, n] = id.split('|'), was = L.handOf(ym, n);
+  return { type: 'num', value: was ? String(was) : '', save: v => { const a = amt(v); return a === null || a < 0 ? '金額只能打數字' : L.setMonthly(ym, n, a); } };
+};
+const froms = () => { const o = []; for (let m = OPEN; m <= ymAdd(L.nowYm(), 12); m = ymAdd(m, 1)) o.push([m, monYear(m) + (m === L.nowYm() ? '（這個月）' : '')]); return o; };
 const forms = {
   monthly(id) {
     const [ym, n] = id.split('|'), was = L.handOf(ym, n), all = L.item(ym, n)?.v || 0;
@@ -62,35 +93,7 @@ const forms = {
       input(e, f, form) { if (e.type === 'change' && e.target.name === 'ym') look(form.querySelector('#pay-box'), e.target.value); },
       save() { if (!got) return ['', '這個月還沒有可以帶的薪資']; const bad = L.takePay(got.ym, got.total); return bad ? ['', bad] : null; } };
   },
-};
-export const pl = { id: 'pl', name: '賺賠', icon: 'chart', src: 'books', view: plView, forms };
 
-// ───────── 營收薪資：看得到框框，直接打 ─────────
-function payView(d, st, busy) {
-  if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
-  const rs = done().reverse(), now = L.nowYm();
-  const box = (r, n, v) => `<label class="box ${v ? 'ok' : r.ym < now ? 'need' : ''}"><span>${tile(n, 'sm')}${nice(n)}${v ? icon('check') : ''}</span><span class="cash"><i>$</i><input data-box="${r.ym}|${n}" data-key="b${r.ym}${n}" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${r.ym < now ? '還沒填' : '月底再填'}" value="${v ? Number(v).toLocaleString('en-US') : ''}"></span></label>`;
-  const one = r => {
-    const left = [r.sales, r.pay, r.ins].filter(v => !v).length;
-    return `<section class="card month"><header><h2>${monYear(r.ym)}</h2>${r.ym === now ? '<span class="badge">這個月還沒過完</span>' : left ? `<span class="badge warm">還差 ${left} 格</span>` : `<span class="badge good">${icon('check')}填好了</span>`}${r.sure ? `<b class="${r.profit < 0 ? 'bad' : 'good'}">${word(r)} ${money(Math.abs(r.profit))}</b>` : ''}</header>
-      <div class="boxes">${box(r, SALES, L.handOf(r.ym, SALES))}${box(r, PAY, L.handOf(r.ym, PAY))}${box(r, INS, L.handOf(r.ym, INS))}</div>${!r.pay && r.ym < now ? `<div class="chips">${link({ ask: 'pay', set: { month: r.ym }, label: '薪資從打卡帶進來', icon: 'people' }, 'chip')}${r.sales ? '' : link({ at: '#home', label: '營收用報表上傳', icon: 'upload' }, 'chip')}</div>` : ''}</section>`;
-  };
-  const old = rs.filter(r => r.ym < OPEN);
-  return { body: `<div class="stack">${rs.filter(r => r.ym >= OPEN).map(one).join('')}${old.length ? `<details class="card old"><summary>${icon('lock')}9 月以前，會計師的數字</summary><ul class="who">${old.map(r => `<li><span>${monYear(r.ym)}</span><small>營收 ${wan(r.sales)}，薪資 ${wan(r.pay)}</small><b class="${r.profit < 0 ? 'bad' : ''}">${word(r)} ${money(Math.abs(r.profit))}</b></li>`).join('')}</ul></details>` : ''}</div>` };
-}
-/** 框框打完要怎麼存。回傳錯誤訊息，空的就是好了 */
-const boxOf = (id, text) => { const [ym, n] = id.split('|'), a = amt(text); return a === null || a < 0 ? '金額只能打數字' : L.setMonthly(ym, n, a); };
-export const pay = { id: 'pay', name: '營收薪資', icon: 'wallet', src: 'books', view: payView, box: boxOf, count: () => L.missing().length };
-
-// ───────── 固定費用 ─────────
-function fixedView(d, st, busy) {
-  if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
-  const now = L.nowYm(), list = d.fixed.map(x => ({ ...x, amount: L.fixedAt(x, now), next: x.list.filter(y => y.from > now) }));
-  return { body: `<p class="lead">每個月固定要付 <b>${money(list.reduce((t, x) => t + x.amount, 0))}</b>，會自動算進賺賠，不用拍單據。</p>
-    <ul class="shops">${list.map(x => `<li><button class="shop card" data-ask="fixed" data-id="${esc(x.name)}" data-key="f${esc(x.name)}">${tile(x.name)}<span class="r-t"><b>${esc(x.name)}</b><small>${x.next.map(y => `${monYear(y.from)}起${y.amount ? '改 ' + money(y.amount) : '不用付'}`).join('，') || (x.amount ? '每個月' : '停掉了')}</small></span><strong>${x.amount ? money(x.amount) : '不用付'}</strong></button></li>`).join('')}<li>${link({ ask: 'fixedAdd', label: '', say: '加一項固定費用' }, 'shop card new', `<span class="tile">${icon('plus')}</span><span class="r-t"><b>加一項</b><small>像保全、清潔費</small></span>`)}</li></ul>` };
-}
-const froms = () => { const o = []; for (let m = OPEN; m <= ymAdd(L.nowYm(), 12); m = ymAdd(m, 1)) o.push([m, monYear(m) + (m === L.nowYm() ? '（這個月）' : '')]); return o; };
-const fixedForms = {
   fixed(id, set) {
     const x = L.D.fixed.find(f => f.name === id), now = L.fixedAt(x, L.nowYm()), next = x.list.filter(y => y.from > L.nowYm() && !L.month(y.from));
     const from = set?.from || L.nowYm(), slips = L.D.slips.filter(s => s.ym === from && s.category === id);
@@ -118,4 +121,4 @@ const fixedForms = {
     } }),
   fixedDrop: id => ({ title: '要拿掉這項嗎？', ok: '拿掉', danger: true, body: `<p class="ask-what">${esc(id)}</p><p class="note">以前月份的數字都會留著。</p>`, save: () => { L.setFixed(id, { remove: true }); return null; } }),
 };
-export const fixed = { id: 'fixed', name: '固定費用', icon: 'repeat', src: 'books', view: fixedView, forms: fixedForms };
+export default { id: 'pl', name: '每個月', icon: 'chart', src: 'books', view, forms, cell: edit, count: () => L.missing().length };

@@ -4,7 +4,7 @@
 //   today:  { people: [{ name, role, state, in, out, hours }] }   state：在班 已下班 未到 請假 休息 公休 免打卡
 //   issues: [{ kind, name, day, text }]                            kind：缺下班 缺上班 沒打卡
 //   months: [{ ym, people: [{ name, type, days, hours, pay, ok }], approved, offs: [{ day, week, name, kind, why }] }]
-import { DEMO, esc, money, mon, monYear, icon, link, face, card, empty, skeleton, monthPills } from './ui.js';
+import { DEMO, esc, money, mon, monYear, icon, link, face, region, empty, skeleton, stepper } from './ui.js';
 import { sheet, linked } from './ledger.js';
 
 const KEY = 'hub.punch'; // 網址存在這台裝置，不寫進程式（程式碼是公開的）
@@ -50,30 +50,26 @@ export function todos(d) {
 const sum = m => m.people.reduce((t, p) => t + (p.pay || 0), 0);
 
 const TONE = { 在班: 'on', 未到: 'late' };
-const person = p => `<li class="${TONE[p.state] || ''}">${face(p.name)}<span class="r-t"><b>${esc(p.name)}</b><small>${esc(p.role)}</small></span><span class="when">${p.state === '未到' ? icon('alert') : ''}${esc(p.state)}${p.in ? `<small>${esc(p.in)}${p.out ? `～${esc(p.out)}` : ' 開始'}</small>` : ''}</span></li>`;
+export const onDuty = d => (d?.today?.people || []).filter(p => p.state === '在班');
+export const theSum = (d, ym) => { const m = d?.months.find(x => x.ym === ym); return m ? sum(m) : 0; };
+/** 一個人一列：現在在不在、這個月的工時和薪資 */
+export function staff(d, ym) {
+  const m = d.months.find(x => x.ym === ym), now = d.today?.people || [], names = [...new Set([...now.map(p => p.name), ...(m?.people || []).map(p => p.name)])], done = m && !m.running && m.people.some(p => p.ok !== undefined);
+  if (!names.length) return empty('還沒有員工的資料。');
+  return `<div class="wide-x"><table class="t staff"><thead><tr><th scope="col">姓名</th>${d.today ? '<th scope="col">現在</th>' : ''}${m?.offs ? '<th scope="col" class="hrs">工時</th>' : ''}<th scope="col" class="n">薪資</th></tr></thead><tbody>${names.map(n => {
+    const p = now.find(x => x.name === n), w = m?.people.find(x => x.name === n);
+    return `<tr class="${TONE[p?.state] || ''}"><th scope="row">${face(n)}<span>${esc(n)}<small>${esc(p?.role || w?.type || '')}</small></span></th>${d.today ? `<td class="when">${p ? `<b>${esc(p.state)}</b>${p.in ? `<small>${esc(p.in)}${p.out ? `～${esc(p.out)}` : ' 開始'}</small>` : ''}` : ''}</td>` : ''}${m?.offs ? `<td class="hrs">${w ? w.days == null ? '不用打卡' : `${w.days} 天<small>${esc(w.hours)}</small>` : ''}</td>` : ''}<td class="n">${w ? money(w.pay) : ''}${done && w ? w.ok ? '<small class="good">確認過了</small>' : '<small class="bad">還沒確認</small>' : ''}</td></tr>`;
+  }).join('')}${m ? `<tr class="sum"><th scope="row">合計</th>${d.today ? '<td></td>' : ''}${m.offs ? '<td class="hrs"></td>' : ''}<td class="n">${money(sum(m))}</td></tr>` : ''}</tbody></table></div>`;
+}
+export const todoLines = list => `<ul class="lines">${list.map(t => `<li>${link({ ...t, icon: '', label: '', say: t.text }, 'ln', `<span class="tile sm k${t.k ?? 11}">${icon(t.icon)}</span><span class="l-t"><b>${esc(t.text)}</b><small>${esc(t.sub)}</small></span>${icon('next')}`)}</li>`).join('')}</ul>`;
+export const doors = () => { const has = page(); return has ? link({ href: has, label: '打卡頁', icon: 'clock' }, 'btn soft') + link({ href: page('admin'), label: '打卡後台', icon: 'link' }, 'btn soft') : link({ ask: 'punch', label: '貼上打卡網址', icon: 'link' }, 'btn soft'); };
 
 function view(d, st, busy) {
-  const has = page();
-  const acts = has ? link({ href: has, label: '打卡頁', icon: 'clock' }, 'btn soft') + link({ href: page('admin'), label: '打卡後台', icon: 'link' }, 'btn') : link({ ask: 'punch', label: '貼上打卡網址', icon: 'link' }, 'btn');
-  if (!d) return { acts, body: busy ? skeleton() : empty('還沒有資料。') };
-
-  const need = todos(d), ppl = d.today?.people || [], n = s => ppl.filter(p => p.state === s).length;
-  const list = d.months.map(m => m.ym).sort(), ym = list.includes(st.month) ? st.month : list.at(-1), m = d.months.find(x => x.ym === ym);
-  const todo = need.map(t => `<li>${link({ ...t, icon: '', say: t.text }, 'row', `<span class="tile k11">${icon(t.icon)}</span><span class="r-t"><b>${esc(t.text)}</b><small>${esc(t.sub)}</small></span><span class="r-g">${icon('next')}</span>`)}</li>`).join('');
-  // 還讀不到漏打卡時，不能說「都沒問題」
-  const side = todo ? card('s5', `要處理的 ${need.length} 件`, `<ul class="list plain">${todo}</ul>`) : d.issues ? card('s5', '要處理的', `<div class="all-good"><span>${icon('check')}</span><p>打卡都沒問題</p></div>`) : '';
-  return { acts, body: `<div class="bento">
-    ${d.today ? card('s7', `現在有 ${n('在班')} 個人在班`, `<ul class="shift">${ppl.map(person).join('')}</ul>`, n('未到') ? `<span class="badge bad">${icon('alert')}${n('未到')} 個人沒到</span>` : '')
-      : card(side ? 's7' : 's12', '今天誰在班', '<p class="note">這裡還看不到。要先在打卡的程式加一小段，控制台才讀得到。</p>')}
-    ${side}
-    ${list.length > 1 ? `<div class="s12">${monthPills(list, ym)}</div>` : ''}
-    ${m ? card(m.offs ? 's7' : 's12', `${monYear(ym)}的薪資`, payHtml(m), `<b>${money(sum(m))}</b>`) : ''}
-    ${m?.offs ? card('s5', '請假和店休', offHtml(m)) : ''}</div>` };
-}
-
-function payHtml(m) {
-  const full = m.people.some(p => p.hours !== undefined), done = full && !m.running;
-  return `${m.running ? '<p class="note">算到今天，月底才會定。</p>' : ''}<ul class="list plain">${[...m.people].sort((a, b) => b.pay - a.pay).map(p => `<li><div class="row">${face(p.name)}<span class="r-t"><b>${esc(p.name)}</b><small>${[p.type, full && (p.days == null ? '不用打卡' : `${p.days} 天`), p.hours].filter(Boolean).map(esc).join('，')}</small></span><span class="r-n">${money(p.pay)}${done ? p.ok ? `<small class="good">確認過了</small>` : `<small class="bad">還沒確認</small>` : ''}</span></div></li>`).join('')}</ul>`;
+  if (!d) return { acts: doors(), body: busy ? skeleton() : empty('還沒有資料。') };
+  const need = todos(d), list = d.months.map(m => m.ym).sort(), ym = list.includes(st.month) ? st.month : list.at(-1), m = d.months.find(x => x.ym === ym);
+  return { acts: doors(), title: ym ? `${monYear(ym)}的員工` : '打卡', tool: list.length > 1 ? stepper(list, ym) : '', body: `<div class="sheet">
+    ${region({ cls: need.length || m?.offs ? 'w8' : 'w12', ic: 'people', key: 'staff-full', title: d.today ? `現在 ${onDuty(d).length} 個人在班` : '工時和薪資', body: `${d.today ? '' : '<p class="note pad">今天誰在班還看不到，要先在打卡的程式加一小段。</p>'}${staff(d, ym)}` })}
+    ${need.length || m?.offs ? `<div class="col w4">${need.length ? region({ ic: 'alert', title: `要處理的 ${need.length} 件`, body: todoLines(need) }) : ''}${m?.offs ? region({ ic: 'home', title: '請假和店休', body: offHtml(m) }) : ''}</div>` : ''}</div>` };
 }
 
 /** 月曆看哪天，下面的清單看是誰、為什麼 */

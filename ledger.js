@@ -215,7 +215,7 @@ export function setFixed(name, b) {
   const was = D.fixed, x = was.find(f => f.name === name), list = x?.list || [{ from: '0000.00', amount: 0 }];
   const next = b.drop ? list.filter(y => y.from !== b.drop) : b.remove ? list : [...list.filter(y => y.from < b.from), { from: b.from, amount: b.amount }];
   const move = k => D.months.forEach(m => { const by = fixedAt({ list: next }, m.ym) - fixedAt({ list }, m.ym); if (m.ym >= OPEN && by) bump(m.ym, name, by * k); });
-  run({ key: 'fixed' + name, name, landed() { const y = D.fixed.find(f => f.name === name); return b.remove ? !y : !!y && !b.drop && fixedAt(y, b.from) === b.amount; }, again: () => setFixed(name, b), body: () => ({ action: 'fixed', name, ...b }),
+  run({ key: 'fixed' + name, name: b.from ? `${name}從 ${Number(b.from.slice(5))} 月起 ${money(b.amount)}` : name, landed() { const y = D.fixed.find(f => f.name === name); return b.remove ? !y : !!y && !b.drop && fixedAt(y, b.from) === b.amount; }, again: () => setFixed(name, b), body: () => ({ action: 'fixed', name, ...b }),
     apply() { D.fixed = b.remove ? was.filter(f => f !== x) : x ? was.map(f => f === x ? { name, list: next } : f) : [...was, { name, list: next }]; move(1); },
     back() { D.fixed = was; move(-1); }, done(j) { if (j.fixed && ops.length < 2) D.fixed = j.fixed; } });
   return '';

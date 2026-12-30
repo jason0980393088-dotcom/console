@@ -16,11 +16,6 @@ export const week = d => '日一二三四五六'[d.getDay()];
 export const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** 2026-12-29 → 12/29；不是今年的就連年份一起寫 */
 export const dayOf = t => { const [y, m, d] = String(t).split('-').map(Number); return d ? `${y === new Date().getFullYear() ? '' : y + '/'}${m}/${d}` : ''; };
-/** 今天、昨天，不然就是 12/29；後面跟星期幾 */
-export function dayName(t) {
-  const now = new Date(), y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), [yy, mm, dd] = String(t).split('-').map(Number);
-  return dd ? [t === iso(now) ? '今天' : t === iso(y) ? '昨天' : dayOf(t), `星期${week(new Date(yy, mm - 1, dd))}`] : ['沒有日期', ''];
-}
 /** 打進來的金額 → 數字。全形、逗號、錢字號都可以；不是數字就回 null */
 export function amt(text) {
   const t = String(text ?? '').normalize('NFKC').replace(/[$,\s元]/g, '').replace(/^[−–—ー]/, '-');
@@ -45,7 +40,7 @@ const ICONS = {
   lock: 'M7 11h10a1.500 1.500 0 0 1 1.500 1.500v6A1.500 1.500 0 0 1 17 20H7a1.500 1.500 0 0 1-1.500-1.500v-6A1.500 1.500 0 0 1 7 11zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
   photo: 'M5.500 4.500h13a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18V6a1.500 1.500 0 0 1 1.500-1.500zM4 16l4.500-4.500 4 4 2.500-2.500 5 5M15.500 8.500v.01',
   link: 'M14 4.500h5.500V10M19.500 4.500L11 13M18 14v4.500a1 1 0 0 1-1 1H5.500a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10',
-  grid: 'M5.5 4.5h4v4h-4zM14.5 4.5h4v4h-4zM5.5 14.5h4v4h-4zM14.5 14.5h4v4h-4z', more: 'M5.500 12v.01M12 12v.01M18.500 12v.01', alert: 'M12 8v5M12 16.500v.01M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17z',
+  zoom: 'M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5L13.5 10.5M4.5 19.5L10.5 13.5', grid: 'M5.5 4.5h4v4h-4zM14.5 4.5h4v4h-4zM5.5 14.5h4v4h-4zM14.5 14.5h4v4h-4z', more: 'M5.500 12v.01M12 12v.01M18.500 12v.01', alert: 'M12 8v5M12 16.500v.01M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17z',
   upload: 'M12 15.500V4.500M7.500 9L12 4.500 16.500 9M4.500 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3',
   brush: 'M12 3.500a8.500 8.500 0 0 0 0 17c1.500 0 2-1 1.700-2.200-.4-1.600.6-2.800 2.300-2.800h1.500a3 3 0 0 0 3-3c0-5-3.800-9-8.500-9zM7.500 12v.01M9.500 8v.01M14.500 7.500v.01',
   // 分類
@@ -76,13 +71,21 @@ export function link(l, cls = 'lnk', html = (l.icon ? icon(l.icon) : '') + `<spa
   return `<button type="button" class="${cls}" data-${k}="${esc(v)}"${l.id ? ` data-id="${esc(l.id)}"` : ''}${l.set ? ` data-set="${esc(JSON.stringify(l.set))}"` : ''}${l.key ? ` data-key="${esc(l.key)}"` : ''}${l.say ? ` aria-label="${esc(l.say)}"` : ''}>${html}</button>`;
 }
 export const opts = (list, now) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === now ? 'selected' : ''}>${esc(t)}</option>`; }).join('');
-export const card = (cls, title, body, right = '') => `<section class="card ${cls}">${title ? `<header><h2>${title}</h2>${right}</header>` : ''}${body}</section>`;
-export const empty = (text, act = '') => `<div class="empty">${icon('bowl')}<p>${esc(text)}</p>${act}</div>`;
-export const skeleton = () => '<div class="bento" aria-hidden="true"><div class="card s7 sk"></div><div class="card s5 sk"></div><div class="card s5 sk"></div><div class="card s7 sk"></div></div>';
-/** 月份一排按鈕，最新的在最左邊 */
-export const monthPills = (list, now, all) => `<div class="pills" role="group" aria-label="選月份">${[...list].sort().reverse().map((ym, i, a) => `<button data-month="${esc(ym)}" data-key="m${esc(ym)}" data-move="${now === 'all' || ym > now ? 'next' : 'prev'}" aria-pressed="${ym === now}">${monYear(ym)}</button>`).join('')}${all ? `<button data-month="all" data-key="mall" data-move="prev" aria-pressed="${now === 'all'}">全部</button>` : ''}</div>`;
-/** 一條分成幾段的長條。parts：[{ name, v }]，名字和金額一定寫在下面，不只靠顏色 */
-export const splitBar = parts => { const t = parts.reduce((s, p) => s + Math.max(0, p.v), 0) || 1; return `<div class="split" aria-hidden="true">${parts.filter(p => p.v > 0).map(p => `<i class="k${p.n ?? lookOf(p.name).n}" style="flex:${(p.v / t).toFixed(4)}"></i>`).join('')}</div>`; };
+/** 大表裡的一區。key 是捲動位置用的名字；go 是「放大」要去的那一頁 */
+export const region = ({ cls = '', key, ic, title, right = '', body, foot = '' }) => `<section class="rg ${cls}" aria-label="${esc(title)}"><header>${ic ? icon(ic) : ''}<h2>${esc(title)}</h2><div class="rg-r">${right}</div></header><div class="rg-b" data-scroll="${key || title}">${body}</div>${foot}</section>`;
+export const zoom = (go, name) => link({ go, label: '', say: `放大看${name}` }, 'round', icon('zoom'));
+export const empty = (text, act = '') => `<div class="empty"><p>${esc(text)}</p>${act}</div>`;
+export const skeleton = () => '<div class="sheet" aria-hidden="true"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';
+/** 可以直接改的格子。sheet 是哪一頁的（那一頁的 cell() 決定怎麼存） */
+export const cell = (sheet, id, f, html, say, cls = '', tag = 'td') => `<${tag} class="c ${cls}"><button class="cell" data-cell="${esc(id)}" data-in="${sheet}" data-f="${f}" data-key="${esc(id)}-${f}" aria-label="${esc(say)}，按了可以改">${html}</button></${tag}>`;
+/** 按了會排序的欄位標題 */
+export const sortHead = (sheet, [k, t], [by, dir] = []) => `<th scope="col" class="${k}" ${by === k ? `aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}" data-in="${sheet}" data-key="s${sheet}${k}">${t}<i aria-hidden="true"></i></button></th>`;
+export const tag = name => `<span class="tag k${lookOf(name).n}">${icon(lookOf(name).i)}${esc(name)}</span>`;
+/** 上一個月、下一個月。整個控制台一起換 */
+export function stepper(list, ym, all) {
+  const l = [...list].sort(), i = l.indexOf(ym), b = (to, move, ic, say) => `<button class="round" ${to ? `data-month="${to}"` : 'disabled'} data-move="${move}" data-key="${move}" aria-label="${say}">${icon(ic)}</button>`;
+  return `<div class="step">${b(l[i - 1], 'prev', 'prev', '上一個月')}${b(l[i + 1], 'next', 'next', '下一個月')}${all ? `<button class="chip" data-month="${ym === 'all' ? l.at(-1) : 'all'}" data-move="pick" data-key="all" aria-pressed="${ym === 'all'}">全部月份</button>` : ''}</div>`;
+}
 /** 人名的圓圈 */
 export const face = (name, cls = '') => `<span class="face f${[...name].reduce((t, c) => t + c.charCodeAt(0), 0) % 6} ${cls}" aria-hidden="true">${esc([...name].at(-1))}</span>`;
 export const small = () => matchMedia('(max-width: 640px)').matches;

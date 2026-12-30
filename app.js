@@ -1,6 +1,7 @@
 // 控制台的外框：選單、畫面、旁邊滑出來改東西的那一塊、打開記帳 App。有哪些項目寫在 modules.js，存資料寫在 ledger.js
 import { MODULES, SOURCES } from './modules.js';
 import { DEMO, esc, icon, money, small } from './ui.js';
+import { addDraft } from './slips.js';
 import { waiting, listen, use } from './ledger.js';
 import * as ledger from './ledger.js';
 import { readPunchUrl, savePunch, punchNow } from './punch.js';
@@ -14,23 +15,27 @@ const CACHE = DEMO ? 'v4.demo' : 'v4';
 
 const cache = store.get(CACHE, {}); // { books: { at, d }, punch: … }
 if (cache.books) use(cache.books.d);
-const st = {}; // 每一頁現在選的月份、分類、搜尋
+const st = {}; // 每一頁現在選的分類、搜尋、排序
+let month = ''; // 看哪個月，整個控制台一起換
 const wrong = {}; // 這次沒更新到的原因
-let busy = false, saved = 0, late = false;
+let busy = false, editing = null, hit = '', saved = 0, late = false;
 
 const where = () => { const id = location.hash.slice(1); return MODULES.find(x => x.id === id) || MODULES[0]; };
 const data = () => Object.fromEntries(Object.entries(cache).map(([k, c]) => [k, c.d]));
 const when = t => { const d = new Date(t), hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`; };
-/** 正在框框裡打字、還沒打完 */
-const typing = () => { const a = document.activeElement; return a?.dataset?.box !== undefined && a.value !== a.defaultValue; };
+const my = id => { const s = st[id] ||= {}; s.month = month; return s; };
+/** 正在格子裡打字，或空的那一列打到一半 */
+const typing = () => !!editing || document.activeElement?.dataset?.new !== undefined;
 
 // ───────── 顏色 ─────────
-const THEMES = [['orange', '橘色', '#FFF4E8'], ['green', '綠色', '#ECF9F1'], ['violet', '紫色', '#F6F2FF']];
-export const swatches = () => `<div class="swatches" role="group" aria-label="換顏色">${THEMES.map(([id, name]) => `<button type="button" class="sw ${id}" data-theme-to="${id}" data-key="th${id}" aria-pressed="${document.documentElement.dataset.theme === id}" aria-label="${name}"></button>`).join('')}</div>`;
+const THEMES = [['dark', '黑', '#070B16'], ['white', '白', '#F4F6F9'], ['stone', '黑金', '#F5F4F1']];
+export const swatches = () => `<div class="swatches" role="group" aria-label="換樣子">${THEMES.map(([id, name]) => `<button type="button" class="sw ${id}" data-theme-to="${id}" data-key="th${id}" aria-pressed="${document.documentElement.dataset.theme === id}" aria-label="${name}"><i></i><span>${name}</span></button>`).join('')}</div>`;
 function paint(id = document.documentElement.dataset.theme) {
   const t = THEMES.find(x => x[0] === id) || THEMES[0];
-  document.documentElement.dataset.theme = t[0]; $('meta[name=theme-color]').content = t[2];
-  put($('#paint'), `<span>換顏色</span>${swatches()}`);
+  const root = document.documentElement; root.classList.add('still'); // 換顏色時不要一塊一塊慢慢變
+  root.dataset.theme = t[0]; $('meta[name=theme-color]').content = t[2];
+  getComputedStyle(document.body).color; setTimeout(() => root.classList.remove('still'), 60);
+  put($('#paint'), swatches());
   document.querySelectorAll('[data-theme-to]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeTo === t[0]));
 }
 
@@ -55,26 +60,27 @@ function render(move = '') {
   document.title = `${m.name}｜三旬控制台`;
   $('#stage').hidden = !m.frame; $('#main').hidden = !!m.frame; document.body.classList.toggle('framed', !!m.frame);
   for (const [k, f] of frames) f.hidden = k !== m.id;
-  if (m.frame) return;
+  if (m.frame || editing) return; // 正在改一格，不要把輸入框洗掉
 
-  const v = m.src && !ready ? MODULES[0].view(undefined, {}, false, every) : m.view(c?.d, st[m.id] ||= {}, busy, every);
-  $('#top').classList.toggle('hero', !!v.hero);
-  put($('#title'), esc(v.title || m.name)); put($('#sub'), v.sub || ''); put($('#tool'), v.tool || ''); put($('#acts'), v.acts || ''); put($('#bar'), v.bar || '');
+  const v = m.src && !ready ? MODULES[0].view(undefined, {}, false, every) : m.view(c?.d, my(m.id), busy, every);
+  put($('#title'), esc(v.title || m.name)); put($('#tool'), v.tool || ''); put($('#acts'), v.acts || ''); put($('#bar'), v.bar || '');
   const q = $('#bar [data-q]'); if (q && q !== document.activeElement && q.value !== (st[m.id].q || '')) q.value = st[m.id].q || '';
   $('#page').dataset.move = move;
   const fresh = put($('#page'), (wrong[m.src] && ready ? `<p class="wrong" role="alert">${icon('alert')}沒更新到：${esc(wrong[m.src])}${c ? `。下面是 ${when(c.at)} 的數字` : ''}</p>` : '') + v.body);
   if (fresh) roll(move);
-  if (move && move !== 'pick') $('#tool [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (hit) { document.querySelector(`#page [data-key="${CSS.escape(hit)}"]`)?.parentElement.classList.add('hit'); hit = ''; }
 }
-/** 大數字跑上去。時間到一定寫成對的數字，不靠動畫跑完 */
+/** 大數字從舊的跑到新的。時間到一定寫成對的數字，不靠動畫跑完 */
 const last = {};
 function roll(move) {
-  const el = $('#page .huge'), id = where().id; if (!el) return;
-  const to = Number(el.textContent.replace(/[^\d-]/g, '')), from = move === 'page' ? 0 : last[id] ?? to; last[id] = to;
-  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
-  const t0 = performance.now(), ms = 620, end = el.textContent;
-  const step = now => { const k = Math.min(1, (now - t0) / ms), e = 1 - (1 - k) ** 4; if (k < 1 && el.isConnected) { el.textContent = money(from + (to - from) * e); requestAnimationFrame(step); } else el.textContent = end; };
-  requestAnimationFrame(step); setTimeout(() => { el.textContent = end; }, ms + 80);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
+  for (const el of document.querySelectorAll('#page .fig[data-fig]')) {
+    const to = Number(el.textContent.replace(/[^\d-]/g, '')), id = el.dataset.fig, from = move === 'page' ? 0 : last[id] ?? to, end = el.textContent;
+    if (!/^-?\$/.test(end)) continue;
+    last[id] = to; if (from === to || still) continue;
+    const t0 = performance.now(), ms = 560, step = now => { const k = Math.min(1, (now - t0) / ms); if (k < 1 && el.isConnected) { el.textContent = money(from + (to - from) * (1 - (1 - k) ** 4)); requestAnimationFrame(step); } else el.textContent = end; };
+    requestAnimationFrame(step); setTimeout(() => { el.textContent = end; }, ms + 80);
+  }
 }
 /** 右上角：存到哪了 */
 function status() {
@@ -85,10 +91,15 @@ function status() {
   $('#refresh').hidden = !ready; $('#refresh').disabled = busy || n > 0;
 }
 /** 內容一樣就不要重畫，焦點、捲動位置、打到一半的字才不會不見 */
+/** 橫的表格：同一個月就留在原來的地方，換月份就捲到那個月 */
+const wide = el => [...el.querySelectorAll('.wide-x')].map(x => [x, x.querySelector('th.on')]);
 function put(el, html) {
   if (el._html === html) return false;
-  const a = el.contains(document.activeElement) ? document.activeElement : null, key = a?.dataset.key, half = typing() && a ? a.value : null;
+  const a = el.contains(document.activeElement) ? document.activeElement : null, key = a?.dataset.key, half = a?.dataset.new !== undefined ? a.value : null, at = [...el.querySelectorAll('[data-scroll]')].map(x => [x.dataset.scroll, x.scrollTop]);
+  const was = wide(el).map(([x, on]) => [on?.textContent, x.scrollLeft]);
   el._html = html; el.innerHTML = html;
+  wide(el).forEach(([x, on], i) => { if (on) x.scrollLeft = was[i]?.[0] === on.textContent ? was[i][1] : on.offsetLeft + on.offsetWidth - x.clientWidth; });
+  for (const [k, y] of at) if (y) { const x = el.querySelector(`[data-scroll="${CSS.escape(k)}"]`); if (x) x.scrollTop = y; }
   if (key) {
     const b = el.querySelector(`[data-key="${CSS.escape(key)}"]:not(:disabled)`);
     b?.focus({ preventScroll: true });
@@ -106,7 +117,7 @@ async function refresh(olderThan = 0) {
     const at = ledger.seq;
     try {
       const d = await s.load();
-      if (k === 'books' && (ledger.seq !== at || $('#dlg').open)) { late = true; return; } // 讀的時候有人改了，這份是舊的
+      if (k === 'books' && (ledger.seq !== at || editing || $('#dlg').open)) { late = true; return; } // 讀的時候有人改了，這份是舊的
       const first = !cache[k];
       cache[k] = { d, at: Date.now() }; s.use?.(d); store.set(CACHE, cache); delete wrong[k];
       if (first && where().src === k) { render('page'); return; }
@@ -116,7 +127,7 @@ async function refresh(olderThan = 0) {
   busy = false; render(); again(); tellDoubt();
 }
 /** 剛才那份是舊的：等手邊的事做完再拿一次 */
-function again() { if (late && !$('#dlg').open && !waiting() && !busy) { late = false; refresh(); } }
+function again() { if (late && !editing && !$('#dlg').open && !waiting() && !busy) { late = false; refresh(); } }
 
 /** 沒收到「存好了」的那些：試算表剛拿回來，看它到底有沒有存到，再告訴人 */
 const doubt = []; let calm;
@@ -135,15 +146,51 @@ listen((what, op, why) => {
   clearTimeout(calm); if (what === 'idle') calm = setTimeout(refresh, 900); // 連著改好幾個時，等停手再對一次
 });
 
-// ───────── 框框：看得到就能直接打 ─────────
-function boxDone(el) {
-  if (el.value === el.defaultValue) return;
-  if (!el.value.trim()) { el.value = el.defaultValue; el.closest('.box')?.classList.remove('err'); return toast('沒有改。真的要清掉的話，打 0'); } // 不小心清空，不能把帳本變成 0
-  const bad = where().box?.(el.dataset.box, el.value), wrap = el.closest('.box');
-  if (bad) { wrap?.classList.add('err'); toast(bad, null, true); el.focus(); el.select(); return; }
-  wrap?.classList.remove('err');
-  if (el.isConnected) el.value = el.defaultValue; // 打的跟原本一樣，沒有重畫
+// ───────── 按格子就改 ─────────
+function edit(b) {
+  const c = MODULES.find(m => m.id === b.dataset.in)?.cell(b.dataset.cell, b.dataset.f), td = b.parentElement, key = b.dataset.key;
+  if (!c) return toast('這一格剛被改過，再按一次');
+  td.classList.add('on');
+  td.innerHTML = c.type === 'pick' ? `<select aria-label="${esc(b.getAttribute('aria-label'))}">${c.options.map(o => `<option ${o === c.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+    : `<input aria-label="${esc(b.getAttribute('aria-label'))}" value="${esc(c.value)}" ${{ date: 'type="date"', num: 'inputmode="decimal" autocomplete="off"', text: 'autocomplete="off"', combo: 'list="dl-cell" autocomplete="off"' }[c.type]} enterkeyhint="done">${c.type === 'combo' ? `<datalist id="dl-cell">${c.options.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
+  const el = td.firstElementChild, keys = [...document.querySelectorAll('#page [data-cell], #page .c.on')].map(x => x.dataset.key || key);
+  const shut = to => { editing = null; $('#page')._html = null; render(); document.querySelector(`#page [data-key="${CSS.escape(to)}"]`)?.focus({ preventScroll: true }); again(); };
+  const end = (save, step = 0) => {
+    if (editing !== el) return;
+    if (save && el.value !== c.value) {
+      editing = null; // save 會馬上重畫
+      const bad = c.save(el.value);
+      if (bad) { toast(bad, null, true); if (step !== null) { editing = el; el.focus(); el.select?.(); return; } }
+      else hit = key;
+    }
+    const to = step ? keys[keys.indexOf(key) + step] : key;
+    shut(step === null ? '' : to || key);
+    if (step && to) document.querySelector(`#page [data-key="${CSS.escape(to)}"]`)?.click();
+  };
+  editing = el; el.focus(); if (c.type !== 'pick') el.select?.();
+  if (c.type === 'pick' || c.type === 'date') try { el.showPicker?.(); } catch { /* 有的瀏覽器不給自動打開 */ }
+  el.addEventListener('keydown', e => {
+    if (e.isComposing) return; // 注音還沒選字
+    if (e.key === 'Enter') { e.preventDefault(); end(true); }
+    if (e.key === 'Escape') { e.preventDefault(); end(false); }
+    if (e.key === 'Tab') { e.preventDefault(); end(true, e.shiftKey ? -1 : 1); }
+  });
+  if (c.type === 'pick') el.addEventListener('change', () => end(true));
+  el.addEventListener('blur', () => setTimeout(() => end(true, null), 0)); // 按到別的地方也算打完
 }
+
+/** 空的那一列：打完按 Enter 或「加」就記下來，游標回到廠商，可以一直打下去 */
+function addRow() {
+  const d = my(where().id).draft ||= {}, bad = addDraft(d, $('[data-new=date]').value);
+  if (bad) { toast(bad[1], null, true); const el = $(`[data-new=${bad[0]}]`); el?.focus(); el?.select?.(); return; }
+  st[where().id].draft = { date: d.date }; $('#page')._html = null; render(); $('[data-new=vendor]')?.focus();
+}
+document.addEventListener('input', e => {
+  const n = e.target.dataset?.new; if (n === undefined) return;
+  const d = my(where().id).draft ||= {}; d[n] = e.target.value;
+  if (n === 'category') d.own = true;
+  if (n === 'vendor' && !d.own) { const c = ledger.vendorCat(e.target.value.trim()); if (c) { d.category = c; $('[data-new=category]').value = c; } }
+});
 
 // ───────── 換頁 ─────────
 const frames = new Map();
@@ -157,6 +204,7 @@ function open(m, at = '') {
   } else if (at) f.contentWindow.location.hash = at;
 }
 function go(id, set) {
+  if (set?.month) month = set.month;
   if (set) Object.assign(st[id] ||= {}, set);
   if (location.hash === '#' + id) render('pick'); else location.hash = '#' + id;
   if (set?.q !== undefined) { const q = $('#bar [data-q]'); if (q) q.value = set.q; } // iPad 按按鈕不會離開搜尋框，要自己清
@@ -179,7 +227,7 @@ const FORMS = {
   ...Object.assign({}, ...MODULES.map(m => m.forms || {})),
   menu() {
     const m = where(), n = counts(data());
-    return { title: '更多', body: `<div class="menu grid">${MODULES.filter(x => !x.quiet && !TABS.includes(x.id)).map(x => menuLink(x, m, n)).join('')}${mine()}</div><div class="paint in"><span>換顏色</span>${swatches()}</div>` };
+    return { title: '更多', body: `<div class="menu grid">${MODULES.filter(x => !x.quiet && !TABS.includes(x.id)).map(x => menuLink(x, m, n)).join('')}${mine()}</div><div class="paint in">${swatches()}</div>` };
   },
   punch: () => ({
     title: '打卡網址', ok: '存起來',
@@ -252,33 +300,28 @@ function toast(t, act, bad) {
 }
 
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-open],[data-go],[data-ask],[data-month],[data-pick],[data-cat],[data-toggle],[data-more],[data-theme-to]');
+  const b = e.target.closest('[data-open],[data-go],[data-ask],[data-month],[data-cat],[data-more],[data-theme-to],[data-cell],[data-sort],[data-add]');
   if (!b) return;
   const d = b.dataset, s = st[where().id] ||= {}, set = d.set && JSON.parse(d.set);
+  if (d.cell) return edit(b);
+  if (d.add !== undefined) return addRow();
   if (d.themeTo) { store.set('theme', d.themeTo); paint(d.themeTo); return; }
   if ((d.go || d.open) && $('#dlg').open) $('#dlg').close();
   if (d.open) { open(MODULES.find(m => m.frame), d.open); go('shoot'); }
   if (d.go) go(d.go, set);
   if (d.ask) ask(d.ask, d.id, set);
-  if (d.month) { s.month = d.month; s.max = 0; render(d.move); }
-  if (d.pick) { s.pick = d.pick; render('pick'); }
+  if (d.month) { month = d.month; s.max = 0; render(d.move); }
   if (d.cat !== undefined) { s.cat = s.cat === d.cat ? '' : d.cat; s.max = 0; render('pick'); }
-  if (d.toggle) { s[d.toggle] = !s[d.toggle]; render('pick'); }
+  if (d.sort) { const o = s.sort ||= {}, was = o[d.in]; o[d.in] = [d.sort, was?.[0] === d.sort ? -was[1] : ['name', 'vendor', 'category', 'notes', 'no'].includes(d.sort) ? 1 : -1]; render(); } // 數字先看大的
   if (d.more !== undefined) { s.max = (s.max || 80) + 80; render(); }
 });
 document.addEventListener('input', e => { if (e.target.dataset?.q !== undefined) { const s = st[where().id] ||= {}; s.q = e.target.value.trim(); s.max = 0; render(); } });
-document.addEventListener('focusin', e => { if (e.target.dataset?.box !== undefined && !typing()) e.target.select(); });
-document.addEventListener('focusout', e => { if (e.target.dataset?.box !== undefined) setTimeout(() => boxDone(e.target), 0); }); // 等焦點先跳到下一格
-document.addEventListener('keydown', e => {
-  if (e.target.dataset?.box === undefined || e.isComposing) return;
-  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
-  if (e.key === 'Escape') { e.target.value = e.target.defaultValue; e.target.blur(); }
-});
+document.addEventListener('keydown', e => { if (e.target.dataset?.new !== undefined && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addRow(); } });
 $('#refresh').onclick = () => refresh();
 window.addEventListener('hashchange', route);
 let was = small();
 window.addEventListener('resize', () => { if (small() !== was) { was = small(); render(); } });
-window.addEventListener('beforeunload', e => { if (waiting() || typing()) e.preventDefault(); }); // 還沒存完，先問一下
+window.addEventListener('beforeunload', e => { if (waiting() || editing) e.preventDefault(); }); // 還沒存完，先問一下
 const awake = () => document.visibilityState === 'visible' && !where().frame && !typing() && !$('#dlg').open;
 document.addEventListener('visibilitychange', () => { if (awake()) { render(); refresh(60000); } });
 setInterval(() => { if (awake()) refresh(120000); }, 30000); // 試算表那邊改了，最慢兩分半這裡也會變

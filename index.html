@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="orange">
+<html lang="zh-Hant" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#FFF4E8">
+<meta name="theme-color" content="#070B16">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="控制台">
-<script>try { document.documentElement.dataset.theme = JSON.parse(localStorage.getItem('hub.theme')) || 'orange'; } catch { /* 用預設的顏色 */ }</script>
+<script>try { const t = JSON.parse(localStorage.getItem('hub.theme')); if (['white', 'stone'].includes(t)) document.documentElement.dataset.theme = t; } catch { /* 用預設的顏色 */ }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -18,7 +18,7 @@
 <body>
 <a class="skip" href="#page">跳到內容</a>
 <nav class="side" aria-label="選單">
-  <p class="brand"><span aria-hidden="true">三</span>三旬</p>
+  <p class="brand"><span aria-hidden="true">三</span><span class="vh">三旬控制台</span></p>
   <button class="btn add" data-ask="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>記一筆</span></button>
   <div class="menu" id="menu"></div>
   <div class="paint" id="paint"></div>
@@ -26,12 +26,10 @@
 
 <div class="main" id="main">
   <header class="top" id="top">
-    <div class="hi"><h1 id="title"></h1><p id="sub"></p></div>
-    <div class="art" aria-hidden="true"><svg viewBox="0 0 200 150"><g class="steam"><path d="M74 58c-9-11 8-17 0-30"/><path d="M100 52c-9-12 9-19 0-34"/><path d="M126 58c-9-11 8-17 0-30"/></g><ellipse class="soup" cx="100" cy="76" rx="68" ry="13"/><path class="leek" d="M66 73l13 5M92 70l12 6M118 74l14-3M104 82l10-3"/><path class="bowl" d="M28 76c0 6 4 9 9 11 4 24 20 40 38 45v8h50v-8c18-5 34-21 38-45 5-2 9-5 9-11 0 8-32 15-72 15s-72-7-72-15z"/><path class="stick" d="M118 66L186 22M128 70L192 34"/></svg></div>
-    <div class="side-top"><p class="fresh"><span id="demo" hidden>示範數字</span><span class="sync-pill"><i aria-hidden="true"></i><span id="fresh" role="status"></span></span><button class="round" id="refresh" aria-label="更新資料"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.500-4L3.500 9M3.500 4.500V9H8M4 13a8 8 0 0 0 14.500 4l2-2M20.500 19.500V15H16"/></svg></button></p>
-    <div class="acts" id="acts"></div></div>
+    <h1 id="title"></h1><div id="tool"></div>
+    <p class="fresh"><span id="demo" hidden>示範數字</span><span class="sync-pill"><i aria-hidden="true"></i><span id="fresh" role="status"></span></span><button class="round" id="refresh" aria-label="更新資料"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.500-4L3.500 9M3.500 4.500V9H8M4 13a8 8 0 0 0 14.500 4l2-2M20.500 19.500V15H16"/></svg></button></p>
+    <div class="acts" id="acts"></div>
   </header>
-  <div id="tool"></div>
   <div id="bar"></div>
   <main id="page" tabindex="-1"></main>
 </div>
