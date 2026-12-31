@@ -1,5 +1,5 @@
 // 廠商：一家一列，這個月進了多少、對帳單對不對得上
-import { esc, money, icon, link, tile, tag, cell, sortHead, stepper, region, amt, monYear, small, empty, skeleton } from './ui.js';
+import { addBtn, esc, money, icon, link, tile, tag, cell, sortHead, stepper, region, amt, monYear, small, empty, skeleton } from './ui.js';
 import * as L from './ledger.js';
 import { locked, theMonth, months, line, catPick, finder } from './slips.js';
 
@@ -29,7 +29,7 @@ export function table(ym, st, full) {
 function view(d, st, busy) {
   if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
   const ym = theMonth(st), all = rowsOf(ym);
-  return { title: `${monYear(ym)}的廠商`, tool: stepper(months(), ym) + locked(ym), acts: L.canVendor() ? link({ ask: 'vendorAdd', label: '加一家', icon: 'plus' }, 'btn soft') : '', bar: finder('找廠商'),
+  return { title: `${monYear(ym)}的廠商`, tool: stepper(months(), ym) + locked(ym), acts: (L.canVendor() ? link({ ask: 'vendorAdd', label: '加一家', icon: 'plus' }, 'btn soft') : '') + addBtn, bar: finder('找廠商'),
     body: `<div class="sheet">${region({ cls: 'w12', ic: 'store', key: 'vendors-full', title: `${all.filter(v => v.count).length} 家有進貨`, right: `<b>${money(all.reduce((t, v) => t + v.sum, 0))}</b>`, body: `${ym < L.OPEN ? `<p class="lock">${icon('lock')}${L.LOCKED}</p>` : ''}${table(ym, st, true)}` })}</div>` };
 }
 const edit = (id, f) => f === 'category'

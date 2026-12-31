@@ -25,6 +25,8 @@ export function amt(text) {
 // ───────── 圖示：同一套圓頭線條，24 格 ─────────
 const ICONS = {
   home: 'M4 10.8L12 4l8 6.800V19a1.500 1.500 0 0 1-1.500 1.500H15V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.500H5.500A1.500 1.500 0 0 1 4 19z',
+  paint: 'M12 3.500s6 6.300 6 10.500a6 6 0 0 1-12 0c0-4.200 6-10.500 6-10.500zM9.500 14.500a2.600 2.600 0 0 0 2.500 2.500',
+  book: 'M12 6.500C10.500 5 8 4.500 4 4.500v13.500c4 0 6.500.5 8 2 1.500-1.500 4-2 8-2V4.500c-4 0-6.500.5-8 2zM12 6.500V20',
   receipt: 'M6 3.500h12V21l-3-2-3 2-3-2-3 2zM9.500 8.500h5M9.500 12.500h5',
   store: 'M4.500 11v8A1.500 1.500 0 0 0 6 20.500h12a1.500 1.500 0 0 0 1.500-1.500v-8M3 9.500L5 4h14l2 5.500a3 3 0 0 1-6 .2 3 3 0 0 1-6 0 3 3 0 0 1-6-.2zM10 20.500V16h4v4.500',
   chart: 'M4 20h16M7 20v-7M12 20V5M17 20v-10',
@@ -89,3 +91,8 @@ export function stepper(list, ym, all) {
 /** 人名的圓圈 */
 export const face = (name, cls = '') => `<span class="face f${[...name].reduce((t, c) => t + c.charCodeAt(0), 0) % 6} ${cls}" aria-hidden="true">${esc([...name].at(-1))}</span>`;
 export const small = () => matchMedia('(max-width: 640px)').matches;
+/** 整個控制台的顏色。第一個是一打開的樣子 */
+export const THEMES = [['dark', '黑', '#070B16'], ['white', '白', '#F4F6F9'], ['stone', '黑金', '#F5F4F1']];
+export const swatches = () => `<div class="swatches" role="group" aria-label="換顏色">${THEMES.map(([id, name]) => `<button type="button" class="sw ${id}" data-theme-to="${id}" data-key="th${id}" aria-pressed="${document.documentElement.dataset.theme === id}"><i></i><span>${name}</span></button>`).join('')}</div>`;
+/** 記一筆：先問要拍照還是自己打。手機在下面那排，所以上面不放 */
+export const addBtn = `<button class="btn add" data-ask="add">${icon('plus')}記一筆</button>`;

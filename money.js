@@ -1,5 +1,5 @@
 // 每個月：營收、薪資、食材、費用、賺賠排在同一張表，一個月一欄。下面是每個月固定要付的
-import { esc, money, wan, mon, icon, link, tile, lookOf, cell, region, opts, amt, ymAdd, monYear, empty, skeleton, stepper } from './ui.js';
+import { addBtn, esc, money, wan, mon, icon, link, tile, lookOf, cell, region, opts, amt, ymAdd, monYear, empty, skeleton, stepper } from './ui.js';
 import * as L from './ledger.js';
 import { bigAmt, theMonth, months } from './slips.js';
 
@@ -60,7 +60,7 @@ export const fromPunch = ym => link({ ask: 'pay', set: { month: ym }, label: '�
 function view(d, st, busy) {
   if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
   const ym = theMonth(st), ms = until(ym, 12);
-  return { title: '每個月', tool: stepper(months(), ym), acts: fromPunch(ym) + link({ at: '#home', label: '營收用報表上傳', icon: 'upload' }, 'chip'),
+  return { title: '每個月', tool: stepper(months(), ym), acts: fromPunch(ym) + link({ at: '#home', label: '營收用報表上傳', icon: 'upload' }, 'chip') + addBtn,
     body: `<div class="sheet">${region({ cls: 'w12', ic: 'chart', key: 'pl-full', title: '收入、花費、賺賠', right: ms.some(m => m.ym < OPEN) ? `<span class="note">${icon('lock')}9 月以前是會計師的數字，不能改</span>` : '', body: matrix(ms, ym, true) })}
       ${region({ cls: 'w12', ic: 'repeat', key: 'fixed-full', title: '每個月固定要付的', right: addFixed, body: fixedTable() })}</div>` };
 }

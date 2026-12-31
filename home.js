@@ -39,4 +39,4 @@ function view(d, st, busy, all) {
       ${region({ cls: 'w4 mid', ic: 'repeat', key: 'b-fixed', title: '固定費用', right: addFixed + zoom('pl', '固定費用'), body: fixedTable() })}
       ${all.punch?.months.length || all.punch?.today ? region({ cls: 'w12', ic: 'people', key: 'b-staff', title: '員工', right: zoom('punch', '員工'), body: staff(all.punch, ym) }) : ''}</div>` };
 }
-export default { id: 'home', name: '全部', icon: 'grid', src: 'books', view, count: (d, all) => todos(d, all.punch).length };
+export default { id: 'home', name: '全部', icon: 'grid', src: 'books', view, count: d => d.left ? 1 : 0 };

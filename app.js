@@ -1,6 +1,6 @@
 // 控制台的外框：選單、畫面、旁邊滑出來改東西的那一塊、打開記帳 App。有哪些項目寫在 modules.js，存資料寫在 ledger.js
-import { MODULES, SOURCES } from './modules.js';
-import { DEMO, esc, icon, money, small } from './ui.js';
+import { BIG, MODULES, SOURCES } from './modules.js';
+import { DEMO, THEMES, esc, icon, money, small } from './ui.js';
 import { addDraft } from './slips.js';
 import { waiting, listen, use } from './ledger.js';
 import * as ledger from './ledger.js';
@@ -28,36 +28,30 @@ const my = id => { const s = st[id] ||= {}; s.month = month; return s; };
 const typing = () => !!editing || document.activeElement?.dataset?.new !== undefined;
 
 // ───────── 顏色 ─────────
-const THEMES = [['dark', '黑', '#070B16'], ['white', '白', '#F4F6F9'], ['stone', '黑金', '#F5F4F1']];
-export const swatches = () => `<div class="swatches" role="group" aria-label="換樣子">${THEMES.map(([id, name]) => `<button type="button" class="sw ${id}" data-theme-to="${id}" data-key="th${id}" aria-pressed="${document.documentElement.dataset.theme === id}" aria-label="${name}"><i></i><span>${name}</span></button>`).join('')}</div>`;
 function paint(id = document.documentElement.dataset.theme) {
   const t = THEMES.find(x => x[0] === id) || THEMES[0];
   const root = document.documentElement; root.classList.add('still'); // 換顏色時不要一塊一塊慢慢變
   root.dataset.theme = t[0]; $('meta[name=theme-color]').content = t[2];
   getComputedStyle(document.body).color; setTimeout(() => root.classList.remove('still'), 60);
-  put($('#paint'), swatches());
   document.querySelectorAll('[data-theme-to]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeTo === t[0]));
 }
 
 // ───────── 畫面 ─────────
-const counts = every => Object.fromEntries(MODULES.map(x => [x.id, x.src && cache[x.src] && SOURCES[x.src].ready() ? x.count?.(cache[x.src].d, every) || 0 : 0]));
+/** 這一頁有幾件要處理 */
+const count = x => x.src && cache[x.src] && SOURCES[x.src].ready() ? x.count?.(cache[x.src].d) || 0 : 0;
 const badge = n => n ? `<i class="n" aria-label="${n} 件要處理">${n}</i>` : '';
-const menuLink = (x, m, n) => `<a href="#${esc(x.id)}" ${x.id === m.id ? 'aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.name)}</span>${badge(n[x.id])}</a>`;
-const mine = () => store.get('items', []).map(x => `<a href="${esc(x.href)}" target="_blank" rel="noopener">${icon('link')}<span>${esc(x.name)}</span><span class="vh">（開新頁）</span></a>`).join('');
-const TABS = ['home', 'slips', '+', 'pl', '…'];
+const tab = (x, name, ic, on, n) => `<a href="#${x.id}" ${on ? 'aria-current="page"' : ''}>${icon(ic)}<span>${esc(name)}</span>${badge(n)}</a>`;
 
 /** move：這次為什麼重畫，決定怎麼動。page 換頁、prev／next 換月份、pick 換看的東西，其他不動 */
 function render(move = '') {
-  const m = where(), c = cache[m.src], every = data(), ready = !m.src || SOURCES[m.src].ready(), n = counts(every), shown = MODULES.filter(x => !x.quiet);
-  put($('#menu'), shown.filter(x => !x.last).map(x => menuLink(x, m, n)).join('') + mine() + `<hr>${shown.filter(x => x.last).map(x => menuLink(x, m, n)).join('')}`);
-  const rest = shown.filter(x => !TABS.includes(x.id));
-  put($('#tabs'), TABS.map(id => {
-    if (id === '+') return `<button class="plus-tab" data-ask="add">${icon('plus')}<span>記一筆</span></button>`;
-    if (id === '…') return `<button data-ask="menu" ${rest.some(x => x.id === m.id) ? 'aria-current="page"' : ''}>${icon('grid')}<span>更多</span>${badge(rest.reduce((t, x) => t + n[x.id], 0))}</button>`;
-    const x = MODULES.find(y => y.id === id); return `<a href="#${id}" ${id === m.id ? 'aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.name)}</span>${id === 'home' ? '' : badge(n[id])}</a>`;
-  }).join(''));
+  const m = where(), c = cache[m.src], every = data(), ready = !m.src || SOURCES[m.src].ready(), top = BIG.find(b => [...b.pages, ...(b.more || [])].includes(m));
+  const big = BIG.map(b => tab(b.pages[0], b.name, b.icon, b === top, b.pages.reduce((t, x) => t + count(x), 0)));
+  put($('#menu'), big.join('')); put($('#tabs'), `${big[0]}<button class="plus-tab" data-ask="add">${icon('plus')}<span>記一筆</span></button>${big.slice(1).join('')}`);
+  const subs = top?.pages.length > 1 ? top.pages : [];
+  put($('#subs'), subs.map(x => tab(x, x.name, x.icon, x === m, count(x))).join('')); $('#subs').setAttribute('aria-label', top?.name || ''); $('#top').classList.toggle('two', subs.length > 0);
+  if (m.id === 'settings') $('#gear').setAttribute('aria-current', 'page'); else $('#gear').removeAttribute('aria-current');
   status();
-  document.title = `${m.name}｜三旬控制台`;
+  document.title = `${top && top.name !== m.name ? `${top.name} ` : ''}${m.name}｜三旬控制台`;
   $('#stage').hidden = !m.frame; $('#main').hidden = !!m.frame; document.body.classList.toggle('framed', !!m.frame);
   for (const [k, f] of frames) f.hidden = k !== m.id;
   if (m.frame || editing) return; // 正在改一格，不要把輸入框洗掉
@@ -225,10 +219,6 @@ $('#back').onclick = () => { location.hash = '#' + (route.back || 'home'); };
 // ───────── 旁邊滑出來的那一塊 ─────────
 const FORMS = {
   ...Object.assign({}, ...MODULES.map(m => m.forms || {})),
-  menu() {
-    const m = where(), n = counts(data());
-    return { title: '更多', body: `<div class="menu grid">${MODULES.filter(x => !x.quiet && !TABS.includes(x.id)).map(x => menuLink(x, m, n)).join('')}${mine()}</div><div class="paint in">${swatches()}</div>` };
-  },
   punch: () => ({
     title: '打卡網址', ok: '存起來',
     body: `<div class="f"><label for="f-u">把打卡頁的網址貼在這裡</label><input id="f-u" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(punchNow())}"><p class="note">打開平常用的打卡頁，複製上面的網址。只存在這台裝置。</p></div>`,
@@ -243,7 +233,7 @@ const FORMS = {
     return {
       title: id ? '改這個網站' : '加一個常用網站', ok: '存起來',
       body: `<div class="f"><label for="f-w">叫什麼名字</label><input id="f-w" name="name" maxlength="6" autocomplete="off" placeholder="例如 行銷" value="${esc(x.name)}"></div>
-        <div class="f"><label for="f-u">網址</label><input id="f-u" name="href" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" value="${esc(x.href)}"><p class="note">會放在選單裡，按了開新頁。只有這台裝置看得到。</p></div>`,
+        <div class="f"><label for="f-u">網址</label><input id="f-u" name="href" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" value="${esc(x.href)}"><p class="note">放在設定裡，按了開新頁。只有這台裝置看得到。</p></div>`,
       save(f) {
         const v = k => f.namedItem(k).value.trim(), name = v('name'), raw = v('href');
         if (!name) return ['name', '還沒寫名字'];
@@ -260,7 +250,7 @@ const FORMS = {
   dropItem: id => ({ title: '要拿掉這個嗎？', ok: '拿掉', danger: true, body: `<p class="ask-what">${esc(store.get('items', []).find(i => i.id === id)?.name)}</p>`, save() { store.set('items', store.get('items', []).filter(i => i.id !== id)); } }),
 };
 let form = null;
-const FREE = ['add', 'menu', 'punch', 'item', 'dropItem']; // 這幾個不用連試算表也能開
+const FREE = ['add', 'punch', 'item', 'dropItem']; // 這幾個不用連試算表也能開
 function ask(kind, id, set) {
   if (!ledger.D && !FREE.includes(kind)) { $('#dlg').close(); return toast(ledger.linked() ? '還在拿資料，等一下再按' : '要先連上試算表', ledger.linked() ? null : { label: '去連線', do() { open(MODULES.find(m => m.frame), '#settings'); go('shoot'); } }, true); }
   form = { ...FORMS[kind](id, set), kind, id, set };

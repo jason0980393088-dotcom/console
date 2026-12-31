@@ -1,5 +1,5 @@
 // 單據：像試算表一樣一列一張，每一格點了就改。最上面空的那一列直接打就是新的一筆
-import { esc, money, icon, link, tile, tag, cell, sortHead, stepper, region, opts, amt, iso, dayOf, ymAdd, monYear, small, empty, skeleton } from './ui.js';
+import { addBtn, esc, money, icon, link, tile, tag, cell, sortHead, stepper, region, opts, amt, iso, dayOf, ymAdd, monYear, small, empty, skeleton } from './ui.js';
 import * as L from './ledger.js';
 
 const COLS = [['date', '日期'], ['vendor', '廠商'], ['category', '分類'], ['amount', '金額'], ['notes', '備註'], ['no', '單號']];
@@ -61,7 +61,7 @@ function view(d, st, busy) {
   if (!d) return { body: busy ? skeleton() : empty('還沒有資料。') };
   const ym = st.month === 'all' ? 'all' : theMonth(st), { all, list } = pick(ym, st), cats = byCat(all), n = st.max || 120, sum = L.spent(list) || list.reduce((t, s) => t + s.amount, 0), inc = all.filter(L.income);
   const chip = (name, v) => `<button class="chip k" data-cat="${esc(name)}" data-key="c${esc(name)}" aria-pressed="${(st.cat || '') === name}">${name ? tile(name, 'xs') : ''}${esc(name || '全部')}<b>${money(v)}</b></button>`;
-  return { title: ym === 'all' ? '全部的單據' : `${monYear(ym)}的單據`, tool: stepper(months(), ym, true), bar: `${finder()}<div class="chips">${chip('', L.spent(all))}${cats.map(c => chip(c.name, c.v)).join('')}${inc.length ? chip(inc[0].category, inc.reduce((t, s) => t + s.amount, 0)) : ''}</div>`,
+  return { title: ym === 'all' ? '全部的單據' : `${monYear(ym)}的單據`, tool: stepper(months(), ym, true), acts: link({ go: 'shoot', label: '拍單據', icon: 'camera' }, 'btn soft') + addBtn, bar: `${finder()}<div class="chips">${chip('', L.spent(all))}${cats.map(c => chip(c.name, c.v)).join('')}${inc.length ? chip(inc[0].category, inc.reduce((t, s) => t + s.amount, 0)) : ''}</div>`,
     body: `<div class="sheet">${region({ cls: 'w12', ic: 'receipt', key: 'slips-full', title: `${list.length} 張`, right: `${st.vendor ? link({ go: 'slips', set: { vendor: '' }, label: `只看${st.vendor}`, icon: 'x' }, 'chip') : ''}<b>${money(sum)}</b>`, body: `${ym !== 'all' && ym < L.OPEN ? `<p class="lock">${icon('lock')}${L.LOCKED}</p>` : ''}${table(ym, list.slice(0, n), st, true)}${list.length > n ? `<p class="center"><button class="btn soft" data-more>再看多一點，還有 ${list.length - n} 張</button></p>` : ''}` })}</div>` };
 }
 function edit(id, f) {
