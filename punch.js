@@ -78,7 +78,7 @@ function offHtml(m) {
   const at = d => m.offs.filter(o => o.day === `${mo}/${d}`), today = d => now.getFullYear() === y && now.getMonth() === mo - 1 && now.getDate() === d;
   return `<div class="cal" aria-hidden="true">${[...'日一二三四五六'].map(w => `<span class="w">${w}</span>`).join('')}${Array.from({ length: first }, () => '<span></span>').join('')}${Array.from({ length: last }, (_, i) => {
     const o = at(i + 1); return `<span class="d ${o.some(x => x.kind === '店休') ? 'shut' : o.length ? 'has' : ''} ${today(i + 1) ? 'now' : ''}">${i + 1}</span>`;
-  }).join('')}</div>${m.offs.length ? `<ul class="who">${m.offs.map(o => `<li><span>${esc(o.day)}（${esc(o.week)}）</span><b>${esc(o.name)}</b><small>${esc(o.kind)}${o.why ? `，${esc(o.why)}` : ''}</small></li>`).join('')}</ul>` : '<p class="note">這個月沒有人請假。</p>'}`;
+  }).join('')}</div>${m.offs.length ? `<ul class="who">${m.offs.map(o => `<li><span>${esc(o.day)}（${esc(o.week)}）</span><b>${esc(o.name)}</b><small>${esc(o.kind)}${o.why ? `，${esc(o.why)}` : ''}</small></li>`).join('')}</ul>` : '<p class="note pad">這個月沒有人請假。</p>'}`;
 }
 
 export default { id: 'punch', name: '打卡', icon: 'clock', src: 'punch', view, count: d => todos(d).length };

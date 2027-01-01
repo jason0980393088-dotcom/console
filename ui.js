@@ -92,7 +92,7 @@ export function stepper(list, ym, all) {
 export const face = (name, cls = '') => `<span class="face f${[...name].reduce((t, c) => t + c.charCodeAt(0), 0) % 6} ${cls}" aria-hidden="true">${esc([...name].at(-1))}</span>`;
 export const small = () => matchMedia('(max-width: 640px)').matches;
 /** 整個控制台的顏色。第一個是一打開的樣子 */
-export const THEMES = [['dark', '黑', '#070B16'], ['white', '白', '#F4F6F9'], ['stone', '黑金', '#F5F4F1']];
+export const THEMES = [['gold', '香檳金', '#0B0A09'], ['silver', '銀灰', '#0A0B0D'], ['pine', '墨綠', '#07100D'], ['white', '白', '#F4F6F9'], ['stone', '黑金', '#F5F4F1']];
 export const swatches = () => `<div class="swatches" role="group" aria-label="換顏色">${THEMES.map(([id, name]) => `<button type="button" class="sw ${id}" data-theme-to="${id}" data-key="th${id}" aria-pressed="${document.documentElement.dataset.theme === id}"><i></i><span>${name}</span></button>`).join('')}</div>`;
 /** 記一筆：先問要拍照還是自己打。手機在下面那排，所以上面不放 */
 export const addBtn = `<button class="btn add" data-ask="add">${icon('plus')}記一筆</button>`;
