@@ -1,6 +1,6 @@
 // 帳本：跟試算表要資料、把改過的東西存回去。
 // 畫面先變，背後排隊一筆一筆存；存不進去就改回原本的樣子，並說明原因。存完再跟試算表對一次。
-// 每一筆（op）：apply 先改畫面、back 改回來、body 送什麼、done 存好以後、again 再試一次、undo 復原、landed 看試算表上是不是其實已經存到了
+// 每一筆（op）：apply 先改畫面、back 改回來、body 送什麼（打卡的用 send 自己送、src 寫 punch）、done 存好以後、again 再試一次、undo 復原、landed 看試算表上是不是其實已經存到了
 // 存的規則都在記帳的後端（記帳/apps-script/Code.gs），這裡送的格式跟記帳 App 一樣。
 import { DEMO, jz, ymOf, pad, money, ymAdd } from './ui.js';
 
@@ -81,13 +81,13 @@ let ops = [], running = false, tell = () => {};
 export let seq = 0; // 改過幾次。讀資料的途中有人改，讀到的就是舊的，不能用
 export const waiting = () => ops.length;
 export const listen = f => { tell = f; };
-function run(op) { op.apply(); seq++; ops.push(op); tell('apply', op); pump(); }
+export function run(op) { op.apply(); seq++; ops.push(op); tell('apply', op); pump(); }
 async function pump() {
   if (running) return;
   running = true;
   while (ops.length) {
     const op = ops[0];
-    try { const j = await sheet(op.body()); op.done?.(j); ops.shift(); tell('saved', op); }
+    try { const j = await (op.send ? op.send() : sheet(op.body())); op.done?.(j); ops.shift(); tell('saved', op); }
     catch (e) { // 同一筆後面排著的也一起退回來，倒著退才會回到原本的樣子
       const same = ops.filter(x => x === op || x.key === op.key);
       ops = ops.filter(x => !same.includes(x));

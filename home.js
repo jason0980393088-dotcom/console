@@ -1,10 +1,10 @@
 // 全部：一整面。最上面一排大數字，下面是單據、要處理的、每個月、廠商、固定費用、員工，格子點了就改
-import { esc, money, mon, monYear, icon, link, face, cell, region, zoom, small, empty, skeleton, stepper } from './ui.js';
+import { esc, money, mon, monYear, icon, link, cell, region, zoom, small, empty, skeleton, stepper } from './ui.js';
 import * as L from './ledger.js';
 import { theMonth, months, locked, pick, table as slipTable, finder } from './slips.js';
 import { table as vendorTable } from './vendors.js';
 import { matrix, spark, spending, fixedTable, addFixed, fromPunch, until, word, nice } from './money.js';
-import { todos as punchTodos, staff, onDuty, todoLines, theSum } from './punch.js';
+import { todos as punchTodos, staff, onDuty, todoLines, theSum, faces } from './punch.js';
 
 export function todos(d, punch) {
   const out = [];
@@ -32,11 +32,11 @@ function view(d, st, busy, all) {
       <div class="kpi end ${r.sure ? r.profit < 0 ? 'loss' : 'win' : ''}"><p><span class="tile xs">${icon('chart')}</span>${r.sure ? word(r) + '了' : '賺賠'}</p>${r.sure ? fig(money(Math.abs(r.profit)), 'profit') : '<strong class="fig blank">還不能算</strong>'}<small>${r.sure ? ym >= L.OPEN && !(r.ins > 0) ? '還沒扣勞健保' : r.sales ? `每 100 元${word(r)} ${Math.abs(Math.round(r.profit / r.sales * 100))} 元` : '' : `先填${lacks}`}</small>${spark(ms, ym, x => x.sure ? x.profit : 0)}</div></div>
       ${region({ cls: 'w8 tall', ic: 'receipt', key: 'b-slips', title: `單據 ${own.length} 張`, right: `${finder('找單據')}<b class="only-big">${money(L.spent(own))}</b>${zoom('slips', '單據')}`, body: slipTable(ym, list.slice(0, n), st, false) + (list.length > n ? `<p class="center">${small() ? link({ go: 'slips', set: { cat: '', vendor: '' }, label: `看全部 ${list.length} 張` }, 'btn soft') : `<button class="btn soft" data-more>還有 ${list.length - n} 張</button>`}</p>` : '') })}
       <div class="col w4 tall">${region({ ic: 'alert', key: 'b-todo', title: need.length ? `要處理的 ${need.length} 件` : '要處理的', body: need.length ? todoLines(need) : `<div class="all-good">${icon('check')}<p>都處理好了</p></div>` })}
-        ${all.punch?.today ? region({ cls: 'fit', ic: 'clock', key: 'b-on', title: `現在 ${on.length} 個人在班`, right: zoom('punch', '打卡'), body: `<ul class="crew">${all.punch.today.people.map(p => `<li class="${{ 在班: 'on', 未到: 'late' }[p.state] || ''}">${face(p.name)}<b>${esc(p.name)}</b><small>${esc(p.state)}</small></li>`).join('')}</ul>` }) : ''}</div>
+        ${all.punch?.clock ? region({ cls: 'fit', ic: 'clock', key: 'b-on', title: `現在 ${on.length} 個人在班`, right: zoom('punch', '打卡'), body: faces() }) : ''}</div>
       ${region({ cls: 'w12', ic: 'coin', key: 'b-spend', title: '錢花在哪裡', right: cost.sum ? `<b>共 ${money(cost.sum)}</b>` : '', body: cost.body })}
       ${region({ cls: 'w12', ic: 'chart', key: 'b-pl', title: '每個月', right: (lock ? '' : fromPunch(ym)) + zoom('pl', '每個月'), body: matrix(until(ym, 6), ym) })}
       ${region({ cls: 'w8 mid', ic: 'store', key: 'b-vendors', title: '廠商', right: zoom('vendors', '廠商'), body: vendorTable(ym, st, false) })}
       ${region({ cls: 'w4 mid', ic: 'repeat', key: 'b-fixed', title: '固定費用', right: addFixed + zoom('pl', '固定費用'), body: fixedTable() })}
-      ${all.punch?.months.length || all.punch?.today ? region({ cls: 'w12', ic: 'people', key: 'b-staff', title: '員工', right: zoom('punch', '員工'), body: staff(all.punch, ym) }) : ''}</div>` };
+      ${all.punch?.clock || all.punch?.months?.length ? region({ cls: 'w12', ic: 'people', key: 'b-staff', title: '員工的薪資', right: zoom(all.punch.clock ? 'wage' : 'punch', '薪資'), body: staff(all.punch, ym) }) : ''}</div>` };
 }
 export default { id: 'home', name: '全部', icon: 'grid', src: 'books', view, count: d => d.left ? 1 : 0 };

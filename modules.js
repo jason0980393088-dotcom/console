@@ -10,6 +10,7 @@
 //   src      資料從哪來，名字在下面的 SOURCES。不用資料的不必寫
 //   forms    旁邊滑出來改東西的那一塊，一個名字一種
 //   cell(id, 欄位)   格子點了怎麼改：{ type: date／num／text／pick／combo, value, options, save(值) }，save 回傳錯誤訊息，空的就是好了
+//   on()     要不要出現。不寫就是一直在
 //   count(d) 按鈕上的數字：有幾件要處理。不必寫
 //   frame    整頁換成另一個網頁（同一個網站才行）。不必寫
 import * as ledger from './ledger.js';
@@ -18,17 +19,22 @@ import slips from './slips.js';
 import vendors from './vendors.js';
 import money from './money.js';
 import punch, { load as punchLoad } from './punch.js';
+import times from './times.js';
+import leave from './leave.js';
+import people from './people.js';
+import wage from './wage.js';
+import * as clock from './clock.js';
 import settings from './settings.js';
 
 /** 資料來源：load 去拿，ready 是連線了沒，use 是拿到以後交給誰 */
 export const SOURCES = {
   books: { load: ledger.load, ready: ledger.linked, use: ledger.use },
-  punch: { load: punchLoad, ready: ledger.linked },
+  punch: { load: punchLoad, ready: () => ledger.linked() || clock.paired(), use: clock.use },
 };
 const shoot = { id: 'shoot', name: '拍單據', icon: 'camera', frame: '/jizhang/' };
-/** 左邊的大項。pages 是裡面有哪幾頁，按大項先到第一頁；more 是從別的按鈕進去的 */
+/** 左邊的大項。pages 是裡面有哪幾頁，按大項先到第一頁；more 是從別的按鈕進去的；plus 是手機下面中間那顆（不寫就是記一筆） */
 export const BIG = [
   { name: '記帳', icon: 'book', pages: [home, slips, money, vendors], more: [shoot] },
-  { name: '打卡', icon: 'clock', pages: [punch] },
+  { name: '打卡', icon: 'clock', pages: [punch, times, leave, people, wage], plus: ['punchAdd', '登記'] },
 ];
 export const MODULES = [...BIG.flatMap(b => [...b.pages, ...(b.more || [])]), settings];

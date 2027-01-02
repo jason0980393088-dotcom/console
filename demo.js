@@ -1,6 +1,7 @@
 // 示範用的假資料：網址加 ?demo，或記帳用示範模式時才會用到。人名、廠商、數字都是編的
 // 回答的樣子跟記帳後端（Code.gs）一樣，改了會記在這台裝置，重新整理還在
-import { jz, ymOf, pad, week } from './ui.js';
+import { jz, ymOf, pad } from './ui.js';
+import { payOf } from './demo-punch.js';
 
 const now = new Date(), ym = n => ymOf(now, n), day = n => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
 const FOOD = ['海鮮', '肉菜乾貨', '酒水飲料', '其他食材'], COST = ['薪資', '勞健保（公司負擔）', '租金', '水電瓦斯網路', '清潔耗材', '行銷廣告', '平台與刷卡手續費', '設備修繕'], INS = COST[1], EXTRA = '額外收入';
@@ -58,7 +59,6 @@ const sort = m => m.recorded.sort((a, b) => a.month !== b.month ? (a.month < b.m
 const rowOf = (m, r) => rows(m)[m.recorded.indexOf(r)].row;
 const meet = (m, s) => { if (!m.vendors.some(v => v.name === s.vendor)) m.vendors.push({ name: s.vendor, category: s.category, alias: '', fixed: false }); };
 const lock = k => { if (k < '2026.10') throw new Error('2026 年 9 月以前已經鎖定，不能改（' + k + '）'); };
-const PEOPLE = [['阿明', '月薪', 42000], ['小玉', '月薪', 38000], ['小雯', '月薪', 34800], ['阿德', '時薪', 15700], ['阿豪', '時薪', 11933], ['陳師傅', '月薪', 55000]].map(([name, type, amount]) => ({ name, type, amount }));
 
 const DO = {
   books: m => books(m),
@@ -77,7 +77,7 @@ const DO = {
   insurance(m, b) { m.ins[b.month] = b.amount; return { ok: true }; },
   hand(m, b) { ((m.hand ||= {})[b.month] ||= {})[b.name] = b.amount; return { ok: true }; },
   salary(m, b) {
-    const k = b.month || ym(1), people = k >= '2026.10' && k < ym(0) ? PEOPLE : [], total = people.reduce((t, p) => t + p.amount, 0);
+    const k = b.month || ym(1), people = k >= ym(2) && k < ym(0) ? payOf(k) : [], total = people.reduce((t, p) => t + p.amount, 0);
     if (b.write) m.sal[k] = total;
     return { ok: true, connected: true, month: k, people, total, approved: people.length ? { by: '老闆', at: '' } : null };
   },
@@ -104,36 +104,4 @@ export async function answer(b, slow = 450) {
   if (!DO[b.action]) throw new Error('示範沒有這個動作：' + b.action);
   const m = db(), j = structuredClone(DO[b.action](m, b)); keep(m);
   return j;
-}
-
-// ───────── 打卡 ─────────
-const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
-const off = (d, name, kind, why = '') => ({ day: md(d), week: week(d), name, kind, why });
-const on = (back, d) => new Date(now.getFullYear(), now.getMonth() - back, d);
-export async function punch() {
-  await new Promise(r => setTimeout(r, 400));
-  const issue = (n, kind, name, text) => ({ day: md(day(n)), kind, name, text });
-  return {
-    today: { people: [
-      { name: '阿明', role: '內場', state: '在班', in: '15:02', hours: '3 小時 30 分' },
-      { name: '小玉', role: '外場', state: '在班', in: '16:28', hours: '2 小時 4 分' },
-      { name: '阿德', role: '外場', state: '在班', in: '16:55', hours: '1 小時 30 分' },
-      { name: '小雯', role: '內場', state: '未到' },
-      { name: '阿豪', role: '外場', state: '已下班', in: '10:30', out: '15:10', hours: '4 小時 40 分' },
-      { name: '陳師傅', role: '師傅', state: '免打卡' },
-    ] },
-    issues: [issue(1, '缺下班', '阿德', '17:01 上班之後沒有下班'), issue(3, '沒打卡', '小雯', '那天全店有營業')],
-    months: [
-      { ym: ym(1), approved: true, people: [
-        { name: '阿明', type: '月薪', days: 22, hours: '186 小時 20 分', pay: 42000, ok: true }, { name: '小玉', type: '月薪', days: 21, hours: '174 小時 50 分', pay: 38000, ok: true },
-        { name: '小雯', type: '月薪', days: 20, hours: '168 小時', pay: 34800, ok: false }, { name: '阿德', type: '時薪', days: 14, hours: '78 小時 30 分', pay: 15700, ok: true },
-        { name: '阿豪', type: '時薪', days: 11, hours: '59 小時 40 分', pay: 11933, ok: true }, { name: '陳師傅', type: '月薪', days: null, hours: '', pay: 55000, ok: true }],
-        offs: [off(on(1, 25), '小雯', '病假', '感冒'), off(on(1, 18), '小玉', '休假'), off(on(1, 11), '全店', '店休', '颱風'), off(on(1, 5), '阿明', '休假')] },
-      { ym: ym(0), running: true, approved: false, people: [
-        { name: '阿明', type: '月薪', days: 21, hours: '177 小時 10 分', pay: 42000 }, { name: '小玉', type: '月薪', days: 20, hours: '165 小時 30 分', pay: 38000 },
-        { name: '小雯', type: '月薪', days: 18, hours: '149 小時', pay: 33600 }, { name: '阿德', type: '時薪', days: 13, hours: '71 小時 20 分', pay: 14267 },
-        { name: '阿豪', type: '時薪', days: 12, hours: '63 小時', pay: 12600 }, { name: '陳師傅', type: '月薪', days: null, hours: '', pay: 55000 }],
-        offs: [off(day(1), '小玉', '休假'), off(day(4), '全店', '店休', '設備保養'), off(day(8), '阿明', '休假'), off(day(12), '小雯', '病假', '看醫生')].filter(o => o.day.startsWith(`${now.getMonth() + 1}/`)) },
-    ],
-  };
 }

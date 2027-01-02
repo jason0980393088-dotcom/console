@@ -4,23 +4,25 @@ import { DEMO, THEMES, esc, icon, money, small } from './ui.js';
 import { addDraft } from './slips.js';
 import { waiting, listen, use } from './ledger.js';
 import * as ledger from './ledger.js';
-import { readPunchUrl, savePunch, punchNow } from './punch.js';
+import * as clock from './clock.js';
 
 const $ = s => document.querySelector(s);
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('hub.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('hub.' + k, JSON.stringify(v)); } catch { toast('這台裝置存不進去，可能是無痕模式', null, true); } },
 };
-const CACHE = DEMO ? 'v4.demo' : 'v4';
+const CACHE = DEMO ? 'v5.demo' : 'v5';
 
 const cache = store.get(CACHE, {}); // { books: { at, d }, punch: … }
 if (cache.books) use(cache.books.d);
+if (cache.punch) clock.use(cache.punch.d);
 const st = {}; // 每一頁現在選的分類、搜尋、排序
 let month = ''; // 看哪個月，整個控制台一起換
 const wrong = {}; // 這次沒更新到的原因
 let busy = false, editing = null, hit = '', saved = 0, late = false;
 
-const where = () => { const id = location.hash.slice(1); return MODULES.find(x => x.id === id) || MODULES[0]; };
+const where = () => { const id = location.hash.slice(1); return MODULES.find(x => x.id === id && shown(x)) || MODULES[0]; };
+const shown = x => !x.on || x.on();
 const data = () => Object.fromEntries(Object.entries(cache).map(([k, c]) => [k, c.d]));
 const when = t => { const d = new Date(t), hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`; };
 const my = id => { const s = st[id] ||= {}; s.month = month; return s; };
@@ -46,8 +48,8 @@ const tab = (x, name, ic, on, n) => `<a href="#${x.id}" ${on ? 'aria-current="pa
 function render(move = '') {
   const m = where(), c = cache[m.src], every = data(), ready = !m.src || SOURCES[m.src].ready(), top = BIG.find(b => [...b.pages, ...(b.more || [])].includes(m));
   const big = BIG.map(b => tab(b.pages[0], b.name, b.icon, b === top, b.pages.reduce((t, x) => t + count(x), 0)));
-  put($('#menu'), big.join('')); put($('#tabs'), `${big[0]}<button class="plus-tab" data-ask="add">${icon('plus')}<span>記一筆</span></button>${big.slice(1).join('')}`);
-  const subs = top?.pages.length > 1 ? top.pages : [];
+  put($('#menu'), big.join('')); put($('#tabs'), `${big[0]}<button class="plus-tab" data-ask="${(top?.plus || ['add'])[0]}">${icon('plus')}<span>${clock.C && top?.plus?.[1] || '記一筆'}</span></button>${big.slice(1).join('')}`);
+  const own = (top?.pages || []).filter(shown), subs = own.length > 1 ? own : [];
   put($('#subs'), subs.map(x => tab(x, x.name, x.icon, x === m, count(x))).join('')); $('#subs').setAttribute('aria-label', top?.name || ''); $('#top').classList.toggle('two', subs.length > 0);
   if (m.id === 'settings') $('#gear').setAttribute('aria-current', 'page'); else $('#gear').removeAttribute('aria-current');
   status();
@@ -104,14 +106,14 @@ function put(el, html) {
 
 /** 先顯示上次的資料，背景再拿新的；一個拿不到，不影響別的 */
 async function refresh(olderThan = 0) {
-  const go = Object.entries(SOURCES).filter(([k, s]) => s.ready() && Date.now() - (cache[k]?.at || 0) >= olderThan && !(k === 'books' && waiting()));
+  const go = Object.entries(SOURCES).filter(([k, s]) => s.ready() && Date.now() - (cache[k]?.at || 0) >= olderThan && !(s.use && waiting()));
   if (busy || !go.length) return;
   busy = true; render();
   await Promise.all(go.map(async ([k, s]) => {
     const at = ledger.seq;
     try {
       const d = await s.load();
-      if (k === 'books' && (ledger.seq !== at || editing || $('#dlg').open)) { late = true; return; } // 讀的時候有人改了，這份是舊的
+      if (s.use && (ledger.seq !== at || editing || $('#dlg').open)) { late = true; return; } // 讀的時候有人改了，這份是舊的
       const first = !cache[k];
       cache[k] = { d, at: Date.now() }; s.use?.(d); store.set(CACHE, cache); delete wrong[k];
       if (first && where().src === k) { render('page'); return; }
@@ -128,7 +130,7 @@ const doubt = []; let calm;
 function tellDoubt() {
   if (late || busy || waiting()) return;
   for (const [op, why] of doubt.splice(0)) {
-    if (!wrong.books && op.landed?.()) { saved = Date.now(); setTimeout(status, 6100); toast(`${op.did || '存好了'}：${op.name}`); }
+    if (!wrong[op.src || 'books'] && op.landed?.()) { saved = Date.now(); setTimeout(status, 6100); toast(`${op.did || '存好了'}：${op.name}`); }
     else toast(`${op.not || '沒存到'}：${op.name}。${why}`, op.again && { label: '再試一次', do: op.again }, true);
   }
   status();
@@ -146,19 +148,22 @@ function edit(b) {
   if (!c) return toast('這一格剛被改過，再按一次');
   td.classList.add('on');
   td.innerHTML = c.type === 'pick' ? `<select aria-label="${esc(b.getAttribute('aria-label'))}">${c.options.map(o => `<option ${o === c.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-    : `<input aria-label="${esc(b.getAttribute('aria-label'))}" value="${esc(c.value)}" ${{ date: 'type="date"', num: 'inputmode="decimal" autocomplete="off"', text: 'autocomplete="off"', combo: 'list="dl-cell" autocomplete="off"' }[c.type]} enterkeyhint="done">${c.type === 'combo' ? `<datalist id="dl-cell">${c.options.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
+    : `<input aria-label="${esc(b.getAttribute('aria-label'))}" value="${esc(c.value)}" ${{ date: 'type="date"', num: 'inputmode="decimal" autocomplete="off"', text: 'autocomplete="off"', time: 'inputmode="numeric" autocomplete="off" placeholder="22:10"', combo: 'list="dl-cell" autocomplete="off"' }[c.type]} enterkeyhint="done">${c.type === 'combo' ? `<datalist id="dl-cell">${c.options.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
   const el = td.firstElementChild, keys = [...document.querySelectorAll('#page [data-cell], #page .c.on')].map(x => x.dataset.key || key);
   const shut = to => { editing = null; $('#page')._html = null; render(); document.querySelector(`#page [data-key="${CSS.escape(to)}"]`)?.focus({ preventScroll: true }); again(); };
   const end = (save, step = 0) => {
     if (editing !== el) return;
+    let more = null;
     if (save && el.value !== c.value) {
       editing = null; // save 會馬上重畫
       const bad = c.save(el.value);
-      if (bad) { toast(bad, null, true); if (step !== null) { editing = el; el.focus(); el.select?.(); return; } }
+      if (bad?.ask) { more = bad; step = null; }
+      else if (bad) { toast(bad, null, true); if (step !== null) { editing = el; el.focus(); el.select?.(); return; } }
       else hit = key;
     }
     const to = step ? keys[keys.indexOf(key) + step] : key;
     shut(step === null ? '' : to || key);
+    if (more) return ask(more.ask, more.id, more.set);
     if (step && to) document.querySelector(`#page [data-key="${CSS.escape(to)}"]`)?.click();
   };
   editing = el; el.focus(); if (c.type !== 'pick') el.select?.();
@@ -219,13 +224,28 @@ $('#back').onclick = () => { location.hash = '#' + (route.back || 'home'); };
 // ───────── 旁邊滑出來的那一塊 ─────────
 const FORMS = {
   ...Object.assign({}, ...MODULES.map(m => m.forms || {})),
+  /** 連上打卡：先貼網址，再選名字、打個人密碼（跟打卡後台第一次登入一樣） */
   punch: () => ({
-    title: '打卡網址', ok: '存起來',
-    body: `<div class="f"><label for="f-u">把打卡頁的網址貼在這裡</label><input id="f-u" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(punchNow())}"><p class="note">打開平常用的打卡頁，複製上面的網址。只存在這台裝置。</p></div>`,
-    save(f) {
-      const p = readPunchUrl(f.namedItem('url').value);
-      if (!p) return ['url', '這不是打卡的網址。要 https://script.google.com 開頭、/exec 結尾'];
-      savePunch(p); toast('打卡網址存好了');
+    title: '連上打卡', ok: '下一步', mini: true,
+    body: `<div class="f"><label for="f-u">把打卡網址貼在這裡</label><input id="f-u" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…" value="${esc(clock.door()?.url || '')}"><p class="note">打卡後台的「人員管理」，按「複製打卡網址」，回來這裡貼上。</p></div>`,
+    async save(f) {
+      const p = clock.readUrl(f.namedItem('url').value), old = clock.door();
+      if (DEMO) return ['url', '示範不用連'];
+      if (!p) return ['url', '這不是打卡的網址，回打卡後台再複製一次'];
+      const d = p.d || (old?.url === p.url ? old.d : ''); // 網址裡帶著裝置代碼，或這台連過了：先試試看能不能直接用
+      if (d) try { await clock.post({ url: p.url, d }, '讀', { 月: new Date().toLocaleDateString('sv').slice(0, 7) }); return hello({ url: p.url, d, who: old?.d === d ? old.who : '' }); } catch (e) { if (!e.gone) throw e; }
+      return { ask: 'punchWho', id: p.url, set: (await clock.post({ url: p.url, d: '' }, '名單')).名單 };
+    },
+  }),
+  punchWho: (url, list) => ({
+    title: '你是誰？', ok: '連上', mini: true,
+    body: `<fieldset class="f"><legend>選你的名字</legend><div class="picks text">${list.map((x, i) => `<label><input type="radio" name="who" value="${esc(x.員工ID)}" ${list.length === 1 && !i ? 'checked' : ''}><span>${esc(x.姓名)}</span></label>`).join('')}</div></fieldset>
+      <div class="f"><label for="f-c">你的個人密碼（6 個數字）</label><input id="f-c" name="code" inputmode="numeric" autocomplete="off" maxlength="6"><p class="note">跟打卡用的是同一組。忘記的話，打卡後台的「人員管理」看得到。</p></div>`,
+    async save(f) {
+      const who = f.namedItem('who').value, code = f.namedItem('code').value.normalize('NFKC').trim(), d = clock.newDevice();
+      if (!who) return ['who', '還沒選名字'];
+      if (!/^\d{6}$/.test(code)) return ['code', '密碼是 6 個數字'];
+      try { const r = await clock.post({ url, d }, '連上', { 員工ID: who, 碼: code, 裝置: navigator.userAgent.match(/iPhone|iPad|Android|Macintosh|Windows/)?.[0] || '' }); return hello({ url, d, who: r.姓名 }); } catch (e) { return ['code', e.message]; }
     },
   }),
   item(id) {
@@ -249,13 +269,16 @@ const FORMS = {
   },
   dropItem: id => ({ title: '要拿掉這個嗎？', ok: '拿掉', danger: true, body: `<p class="ask-what">${esc(store.get('items', []).find(i => i.id === id)?.name)}</p>`, save() { store.set('items', store.get('items', []).filter(i => i.id !== id)); } }),
 };
+/** 連上打卡了：記住這台裝置，去拿資料 */
+function hello(p) { clock.keepDoor(p); toast(`連上打卡了${p.who ? `，${p.who}` : ''}`); late = true; setTimeout(again, 0); return null; }
 let form = null;
-const FREE = ['add', 'punch', 'item', 'dropItem']; // 這幾個不用連試算表也能開
+const FREE = ['add', 'punch', 'punchWho', 'item', 'dropItem']; // 這幾個不用連試算表也能開
+const CLOCK = new Set(MODULES.filter(m => m.src === 'punch').flatMap(m => Object.keys(m.forms || {}))); // 這些用打卡的資料
 function ask(kind, id, set) {
-  if (!ledger.D && !FREE.includes(kind)) { $('#dlg').close(); return toast(ledger.linked() ? '還在拿資料，等一下再按' : '要先連上試算表', ledger.linked() ? null : { label: '去連線', do() { open(MODULES.find(m => m.frame), '#settings'); go('shoot'); } }, true); }
+  if (CLOCK.has(kind) ? !clock.C : !ledger.D && !FREE.includes(kind)) { $('#dlg').close(); return toast(ledger.linked() ? '還在拿資料，等一下再按' : '要先連上試算表', ledger.linked() ? null : { label: '去連線', do() { open(MODULES.find(m => m.frame), '#settings'); go('shoot'); } }, true); }
   form = { ...FORMS[kind](id, set), kind, id, set };
   const f = $('#dlg-form'), d = form.drop, b = form.back, dlg = $('#dlg');
-  dlg.className = form.danger || !form.ok ? 'mini' : '';
+  dlg.className = form.mini || form.danger || !form.ok ? 'mini' : '';
   f.innerHTML = `<header><h2 id="dlg-t">${form.title}</h2><button class="round" type="button" value="close" aria-label="關掉">${icon('x')}</button></header><div class="in">${form.body}</div>
     <footer><p class="form-bad" id="dlg-bad" role="alert"></p>${form.ok ? `<button class="btn ${form.danger ? 'red' : ''}" value="save">${form.ok}</button>` : ''}${form.more ? `<button class="btn soft" value="more">${form.more}</button>` : ''}
     ${form.danger ? `<button class="btn soft" type="button" ${b ? `data-ask="${b.ask}" data-id="${esc(b.id)}"` : 'value="close"'}>不要</button>` : ''}${d ? `<button class="lnk red" type="button" data-ask="${d.ask}" data-id="${esc(d.id)}">${icon('trash')}${d.label}</button>` : ''}</footer>`;
@@ -265,10 +288,18 @@ function ask(kind, id, set) {
   form.open?.(f.elements, f);
 }
 const say = t => { $('#dlg-bad').textContent = t; $('#dlg-form').classList.toggle('shake', !!t); };
-$('#dlg-form').addEventListener('submit', e => {
+$('#dlg-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = e.target.elements, more = e.submitter?.value === 'more', bad = form.save(f);
-  if (bad) { say(''); void $('#dlg-form').offsetWidth; say(bad[1]); f.namedItem(bad[0])?.focus?.(); return; }
+  const f = e.target.elements, more = e.submitter?.value === 'more', now = form, ok = $('#dlg-form [value=save]');
+  let bad = form.save(f);
+  if (bad?.then) { // 要等後台回答的：按鈕先鎖住，不會送兩次
+    ok.disabled = true; ok.textContent = '等一下'; say('');
+    bad = await bad.catch(x => ['', x.message]);
+    if (form !== now || !$('#dlg').open) return;
+    ok.disabled = false; ok.textContent = now.ok;
+  }
+  if (bad?.ask) return ask(bad.ask, bad.id, bad.set);
+  if (bad) { say(''); void $('#dlg-form').offsetWidth; say(bad[1]); const at = f.namedItem(bad[0]); (at?.[0] || at)?.focus?.(); return; }
   if (more) { ask(form.kind, form.id, { month: f.namedItem('month').value }); return; }
   $('#dlg').close();
 });
@@ -276,7 +307,7 @@ for (const t of ['input', 'change']) $('#dlg-form').addEventListener(t, e => { s
 $('#dlg').addEventListener('click', e => {
   const b = e.target.closest('button[type="button"]');
   if (b?.dataset.fill) { const el = $('#dlg-form').elements.namedItem(b.dataset.fill); el.value = b.dataset.v; el.dispatchEvent(new Event('input', { bubbles: true })); }
-  else if (b?.value === 'act') { form.act(b.dataset.act); $('#dlg').close(); }
+  else if (b?.value === 'act') { const bad = form.act(b.dataset.act); $('#dlg').close(); if (bad) toast(bad, null, true); }
   else if (e.target === $('#dlg') || b?.value === 'close' || e.target.closest('.menu a')) $('#dlg').close();
 });
 $('#dlg').addEventListener('close', () => { render(); again(); });
